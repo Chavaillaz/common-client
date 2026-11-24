@@ -100,8 +100,8 @@
 
         <dependency>
             <groupId>com.squareup.okhttp3</groupId>
-            <artifactId>okhttp</artifactId>
-            <version>4.12.1</version>
+            <artifactId>okhttp-jvm</artifactId>
+            <version>5.5.1</version>
             <scope>compile</scope>
             <optional>true</optional>
         </dependency>

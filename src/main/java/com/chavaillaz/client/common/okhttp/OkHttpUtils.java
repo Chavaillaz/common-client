@@ -84,12 +84,12 @@ public final class OkHttpUtils {
      * Note that the body can only be read once.
      *
      * @param response The HTTP response
-     * @return The body content or {@code null} if not present
+     * @return The body content, empty for a response without content
      * @throws IOException If an error occurs when reading the body content
      */
-    public static @Nullable String getBody(Response response) throws IOException {
+    public static String getBody(Response response) throws IOException {
         try (ResponseBody body = response.body()) {
-            return body != null ? body.string() : null;
+            return body.string();
         }
     }
 
@@ -102,7 +102,7 @@ public final class OkHttpUtils {
      */
     public static @Nullable String getBodyOrError(Response response) {
         try (ResponseBody body = response.body()) {
-            return body != null ? body.string() : null;
+            return body.string();
         } catch (Exception e) {
             return e.getMessage();
         }

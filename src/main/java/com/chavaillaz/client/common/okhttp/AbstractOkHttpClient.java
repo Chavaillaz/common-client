@@ -136,8 +136,9 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      */
     @SneakyThrows
     protected <T> @Nullable T handleResponse(Response response, JavaType type) {
+        // A response without content, such as a 204, has an empty body, from which nothing is deserialized
         try (ResponseBody body = response.body()) {
-            return body != null ? deserialize(body.string(), type) : null;
+            return deserialize(body.string(), type);
         }
     }
 

@@ -18,7 +18,7 @@ updates:
       # an application, which is a decision rather than an update
       - dependency-name: "org.apache.httpcomponents.client5:httpclient5"
         update-types: [ "version-update:semver-major" ]
-      - dependency-name: "com.squareup.okhttp3:okhttp"
+      - dependency-name: "com.squareup.okhttp3:okhttp-jvm"
         update-types: [ "version-update:semver-major" ]
       - dependency-name: "io.vertx:vertx-web-client"
         update-types: [ "version-update:semver-major" ]

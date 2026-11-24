@@ -25,7 +25,7 @@ Presently, it supports the following HTTP clients:
 
 - [Java HTTP client][JavaHttp] (included since Java 11)
 - [Apache HTTP client][ApacheHttp] 5.6
-- [OkHttp client][OkHttp] 4.12
+- [OkHttp client][OkHttp] 5.5
 - [Vert.x client][Vertx] 5.2
 
 ## Requirements
@@ -33,6 +33,7 @@ Presently, it supports the following HTTP clients:
 - **Java 17** or later
 - **One of the HTTP clients** above, which a library built on this one declares as a dependency of its own, all of
   them being optional dependencies of this library, but for the one of the JDK
+    - With Maven, OkHttp is the `com.squareup.okhttp3:okhttp-jvm` artifact, its `okhttp` one holding no class
 
 The library is a named module, `com.chavaillaz.client.common`, exporting all its packages. It requires the modules of
 Apache HttpClient, OkHttp and Vert.x statically, so that a module built on it requires the one it calls through.
