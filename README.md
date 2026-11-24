@@ -19,7 +19,7 @@
 
 This library helps you to easily create other libraries interacting with services using asynchronous requests and
 returning [CompletableFuture][CompletableFuture]. The serialization and deserialization of domain objects are performed
-using [Jackson][Jackson].
+using [Jackson 3][Jackson].
 
 Presently, it supports the following HTTP clients:
 

@@ -21,11 +21,10 @@
 @SuppressWarnings({"requires-automatic", "requires-transitive-automatic"})
 module com.chavaillaz.client.common {
 
-    requires transitive com.fasterxml.jackson.databind;
     requires transitive java.net.http;
     requires transitive org.apache.commons.lang3;
     requires transitive org.jspecify;
-    requires com.fasterxml.jackson.datatype.jsr310;
+    requires transitive tools.jackson.databind;
     requires org.slf4j;
 
     requires static transitive io.vertx.core;

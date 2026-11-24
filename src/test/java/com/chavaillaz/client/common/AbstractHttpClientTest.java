@@ -117,11 +117,11 @@ class AbstractHttpClientTest {
     }
 
     @Test
-    @DisplayName("Fails to serialize an object Jackson has no serializer for, naming its class")
+    @DisplayName("Fails to serialize an object Jackson cannot write, naming its class")
     void testSerializeFailure() {
         assertThatExceptionOfType(SerializationException.class)
-                .isThrownBy(() -> client.serialize(new Object()))
-                .withMessageContaining("Object");
+                .isThrownBy(() -> client.serialize(new SelfReference()))
+                .withMessageContaining("SelfReference");
     }
 
     @Test
@@ -133,6 +133,17 @@ class AbstractHttpClientTest {
                 .containsExactly(404, "Not Found");
         assertThat(client.responseException("GET", "http://localhost:8080/user", 404, "Not Found"))
                 .hasMessage("Service responded with 404: Not Found for GET http://localhost:8080/user");
+    }
+
+    /**
+     * An object whose property is the object itself, which Jackson refuses to write rather than recursing forever.
+     */
+    private static class SelfReference {
+
+        public SelfReference getSelf() {
+            return this;
+        }
+
     }
 
 }
