@@ -13,10 +13,10 @@
  *     <li>{@link com.chavaillaz.client.common.utility}: the proxy configuration, and helpers of the clients</li>
  * </ul>
  * Apache HttpClient 5, OkHttp and Vert.x are optional, the application bringing the one it calls the service
- * through: they are required statically, and transitively, the base of a client exposing them. None of them declares
- * a module: they are required by the automatic module names their jars give, and the warnings of javac against
- * requiring such automatic modules, transitively too, are suppressed, none of them offering another module to
- * require. Lombok generates code at compile time only.
+ * through: they are required statically, and transitively, the base of a client exposing them. Vert.x declares its
+ * modules, but Apache HttpClient 5 and OkHttp declare none: they are required by the automatic module names their
+ * jars give, and the warnings of javac against requiring such automatic modules, transitively too, are suppressed,
+ * neither of them offering another module to require. Lombok generates code at compile time only.
  */
 @SuppressWarnings({"requires-automatic", "requires-transitive-automatic"})
 module com.chavaillaz.client.common {
