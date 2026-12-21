@@ -42,7 +42,6 @@ public final class ApacheHttpUtils {
      */
     public static HttpAsyncClientBuilder defaultHttpClientBuilder(@Nullable ProxyConfiguration proxy) {
         return HttpAsyncClientBuilder.create()
-                .useSystemProperties()
                 .setDefaultCookieStore(new BasicCookieStore())
                 .setProxy(Optional.ofNullable(proxy)
                         .map(config -> new HttpHost(config.getScheme(), config.getHost(), config.getPort()))
