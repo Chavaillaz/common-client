@@ -6,9 +6,9 @@
 
 [JavaHttp]: https://openjdk.org/groups/net/httpclient/intro.html
 
-[ApacheHttp]: https://hc.apache.org/httpcomponents-client-5.2.x/
+[ApacheHttp]: https://hc.apache.org/httpcomponents-client-5.7.x/
 
-[OkHttp]: https://square.github.io/okhttp/
+[OkHttp]: https://lysine.dev/okhttp/
 
 [Vertx]: https://vertx.io/docs/vertx-web-client/java/
 
@@ -24,7 +24,7 @@ using [Jackson 3][Jackson].
 Presently, it supports the following HTTP clients:
 
 - [Java HTTP client][JavaHttp] (included since Java 11)
-- [Apache HTTP client][ApacheHttp] 5.6
+- [Apache HTTP client][ApacheHttp] 5.7
 - [OkHttp client][OkHttp] 5.5
 - [Vert.x client][Vertx] 5.2
 
@@ -120,7 +120,7 @@ A change is ready once that passes, which takes:
 - **Tests covering it.** They assert with [AssertJ](https://assertj.github.io/doc/), and each is named by a
   sentence saying what the library does (its `@DisplayName`). A test still running after a minute fails,
   rather than leaving the build hung on it. A scenario every HTTP client plays goes in `AbstractUserApiTest`, which
-  the test of each client extends, against a service [WireMock](https://wiremock.org) stands for.
+  the test of each client extends, against a service [WireMock](https://wiremock.org/docs/) stands for.
 - **The code style of IntelliJ IDEA**, as it comes, but for the order of the imports below.
 - **Imports in order**, which Checkstyle verifies (see [checkstyle.xml](checkstyle.xml)): the static ones,
   then those of `java`, `javax` and `jakarta`, then those of third parties, then those of `com.chavaillaz`,
