@@ -38,7 +38,8 @@ public final class VertxUtils {
                                 .setPort(config.getPort()))
                         .orElse(null))
                 .setConnectTimeout(30_000)
-                .setIdleTimeout(30_000);
+                // In seconds, unlike the timeout above
+                .setIdleTimeout(30);
     }
 
     /**
