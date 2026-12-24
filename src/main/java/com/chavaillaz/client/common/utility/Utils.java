@@ -2,6 +2,7 @@ package com.chavaillaz.client.common.utility;
 
 import static java.net.URLEncoder.encode;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Objects.requireNonNullElse;
 import static java.util.Optional.ofNullable;
 import static java.util.stream.Collectors.joining;
 
@@ -10,6 +11,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -87,6 +90,17 @@ public final class Utils {
             }
         });
         return result.toString();
+    }
+
+    /**
+     * Gets the content type of the given file, as the platform knows it.
+     *
+     * @param file The file to send
+     * @return The content type, or {@code application/octet-stream} if it is unknown
+     * @throws IOException If some I/O error occurs when looking for the content type
+     */
+    public static String getContentType(Path file) throws IOException {
+        return requireNonNullElse(Files.probeContentType(file), "application/octet-stream");
     }
 
     /**

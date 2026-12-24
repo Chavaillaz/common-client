@@ -6,6 +6,7 @@ import static com.chavaillaz.client.common.model.UserApi.URL_USER;
 import static com.chavaillaz.client.common.model.UserApi.stubForUserApi;
 import static com.github.tomakehurst.wiremock.client.WireMock.aMultipart;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.binaryEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -232,6 +233,23 @@ public abstract class AbstractUserApiTest {
                 .withAnyRequestBodyPart(aMultipart()
                         .withName("file")
                         .withBody(equalTo("Avatar"))));
+    }
+
+    @Test
+    @DisplayName("Sends a file of unknown type as binary")
+    void testUploadUnknownFile(WireMockRuntimeInfo wiremock, @TempDir Path directory) throws IOException {
+        stubFor(post(URL_AVATAR).willReturn(noContent()));
+        File avatar = Files.write(directory.resolve("avatar"), AVATAR).toFile();
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            api.uploadAvatar(avatar).join();
+        }
+
+        verify(postRequestedFor(urlEqualTo(URL_AVATAR))
+                .withAnyRequestBodyPart(aMultipart()
+                        .withName("file")
+                        .withHeader("Content-Type", containing("application/octet-stream"))
+                        .withBody(binaryEqualTo(AVATAR))));
     }
 
     @Test
