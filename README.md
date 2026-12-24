@@ -115,11 +115,16 @@ follows, which no compiler tells:
 - **The values of a URL are percent-encoded.** A template giving several segments of the path in one value, or a value
   the application encodes itself, has to ask for it as it is, with `{+0}` instead of `{0}`. An apostrophe is written
   once, no longer doubled.
-- **Apache HTTP and Vert.x give up on a service silent for 30 seconds**, as OkHttp already did. A slower one needs a
+- **A request fails once the service is silent for 30 seconds**, as it already did with OkHttp. A slower service needs a
   longer limit:
+    - With Java HTTP, the `timeout` of a request, or of all of them in an override of `requestBuilder`; the JDK also
+      applies it to the whole upload and, from Java 26 on, to the whole download
     - With Apache HTTP, the `setSoTimeout` of an `IOReactorConfig` given to the builder of the client, the response
       timeout of a request only replacing it over HTTP/1.1
     - With Vert.x, the `setIdleTimeout` of the options, as does a body given in one buffer which takes longer to send
+- **Java HTTP sends a body beyond 65,535 bytes, or of unknown length, over HTTP/1.1**, as it does not tell when such a
+  body is sent over HTTP/2. A service speaking only HTTP/2 needs requests asking for that `version`, whose limit then
+  includes the whole upload.
 - **Every client sends a form URL-encoded in UTF-8.** Apache HTTP encoded it in ISO-8859-1, and OkHttp sent it as
   `multipart/form-data`: a service reading only that one needs a `MultipartBody` instead of `OkHttpUtils.formData`.
 

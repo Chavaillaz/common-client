@@ -29,6 +29,7 @@ import static org.assertj.core.api.InstanceOfAssertFactories.type;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.URLDecoder;
 import java.nio.file.Files;
@@ -41,6 +42,8 @@ import java.util.function.BiConsumer;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -71,6 +74,15 @@ public abstract class AbstractUserApiTest {
      * @return The API of users
      */
     protected abstract UserApi newUserApi(String baseUrl, Authentication authentication, @Nullable ProxyConfiguration proxy);
+
+    /**
+     * Creates the API of users giving up on a service silent for the time given, which it sets as an application does.
+     *
+     * @param baseUrl The base URL of the service
+     * @param limit   The limit on the silence of the service
+     * @return The API of users
+     */
+    protected abstract UserApi newUserApi(String baseUrl, Duration limit);
 
     /**
      * Gives the exception the client fails with when nothing listens at the address of the service.
@@ -212,6 +224,38 @@ public abstract class AbstractUserApiTest {
             assertThatExceptionOfType(CompletionException.class)
                     .isThrownBy(() -> api.getUser().join())
                     .withCauseInstanceOf(unreachableException());
+        }
+    }
+
+    @Test
+    @DisplayName("Fails when the service does not answer")
+    void testSilentService() throws IOException {
+        assertThatSilenceFails(exchange -> {
+            // Neither answers nor closes the connection
+        });
+    }
+
+    @Test
+    @DisplayName("Fails when the service stops in the middle of its answer")
+    void testUnfinishedResponse() throws IOException {
+        assertThatSilenceFails(exchange -> {
+            exchange.sendResponseHeaders(200, 100);
+            exchange.getResponseBody().write('{');
+            exchange.getResponseBody().flush();
+        });
+    }
+
+    private void assertThatSilenceFails(HttpHandler handler) throws IOException {
+        HttpServer service = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        service.createContext("/", handler);
+        service.start();
+
+        try (UserApi api = newUserApi("http://localhost:" + service.getAddress().getPort(), Duration.ofMillis(200))) {
+            assertThat(api.getUser())
+                    .failsWithin(Duration.ofSeconds(30))
+                    .withThrowableOfType(ExecutionException.class);
+        } finally {
+            service.stop(0);
         }
     }
 
