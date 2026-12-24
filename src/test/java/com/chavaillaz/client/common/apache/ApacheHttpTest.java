@@ -21,7 +21,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.model.AbstractUserApiTest;
 import com.chavaillaz.client.common.model.User;
@@ -44,11 +43,6 @@ class ApacheHttpTest extends AbstractUserApiTest {
                 .setIOReactorConfig(IOReactorConfig.custom().setSoTimeout(Timeout.of(limit)).build())
                 .build();
         return new ApacheHttpUserApi(client, baseUrl, new AnonymousAuthentication());
-    }
-
-    @Override
-    protected Class<? extends Exception> unreachableException() {
-        return RequestException.class;
     }
 
     @Test

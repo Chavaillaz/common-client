@@ -9,7 +9,7 @@ import static io.vertx.core.http.HttpMethod.GET;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.ConnectException;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.concurrent.ExecutionException;
 
@@ -24,6 +24,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.model.AbstractUserApiTest;
 import com.chavaillaz.client.common.model.User;
 import com.chavaillaz.client.common.model.UserApi;
@@ -53,9 +54,16 @@ class VertxHttpTest extends AbstractUserApiTest {
         return new VertxHttpUserApi(WebClient.create(VERTX, options), baseUrl, new AnonymousAuthentication());
     }
 
-    @Override
-    protected Class<? extends Exception> unreachableException() {
-        return ConnectException.class;
+    @Test
+    @DisplayName("Fails a request made once closed, rather than throwing")
+    void testRequestOnceClosed() throws IOException {
+        UserApi api = newUserApi("http://localhost", new AnonymousAuthentication(), null);
+        api.close();
+
+        assertThat(api.getUser())
+                .failsWithin(Duration.ofSeconds(30))
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(RequestException.class);
     }
 
     @Test

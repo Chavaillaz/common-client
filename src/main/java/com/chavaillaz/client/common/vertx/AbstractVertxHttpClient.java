@@ -125,10 +125,12 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
      */
     protected CompletableFuture<HttpResponse<Buffer>> handleAsyncBase(HttpRequest<Buffer> request,
                                                                       Function<HttpRequest<Buffer>, Future<HttpResponse<Buffer>>> sender) {
-        return sender.apply(request)
+        // Composed to fail as well with what is thrown when sending the request, such as by a closed client
+        CompletableFuture<HttpResponse<Buffer>> exchange = Future.succeededFuture(request)
+                .compose(sender)
                 .toCompletionStage()
-                .toCompletableFuture()
-                .thenApply(response -> checkResponse(request, response));
+                .toCompletableFuture();
+        return receive(exchange, request.method().name(), url(request), response -> checkResponse(request, response));
     }
 
     /**

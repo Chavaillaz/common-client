@@ -8,6 +8,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.concurrent.CompletableFuture;
 
 import lombok.SneakyThrows;
@@ -114,9 +115,33 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      */
     protected CompletableFuture<SimpleHttpResponse> sendAsyncBase(SimpleRequestBuilder requestBuilder) {
         SimpleHttpRequest request = requestBuilder.build();
-        CompletableFuture<SimpleHttpResponse> completableFuture = new CompletableFuture<>();
-        client.execute(request, createContext(), new CompletableFutureCallback(this, request, completableFuture));
-        return completableFuture;
+        CompletableFuture<SimpleHttpResponse> exchange = new CompletableFuture<>();
+        client.execute(request, createContext(), new CompletableFutureCallback(request, exchange));
+        return receive(exchange, request.getMethod(), url(request), response -> checkResponse(request, response));
+    }
+
+    private SimpleHttpResponse checkResponse(SimpleHttpRequest request, SimpleHttpResponse response) {
+        if (response.getCode() >= 400) {
+            throw responseException(
+                    request.getMethod(),
+                    url(request),
+                    response.getCode(),
+                    response.getBodyText()
+            );
+        }
+        return response;
+    }
+
+    /**
+     * Gives the whole URL of a request, whose {@code getRequestUri()} is the path alone.
+     */
+    private static String url(SimpleHttpRequest request) {
+        try {
+            return request.getUri().toString();
+        } catch (URISyntaxException e) {
+            // The client sends it all the same
+            return e.getInput();
+        }
     }
 
     /**

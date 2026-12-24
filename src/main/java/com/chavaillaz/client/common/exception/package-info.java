@@ -1,5 +1,5 @@
 /**
- * The exceptions a request fails with: when it cannot be sent, when the service answers with an error status, or when
+ * The exceptions a request fails with: when it gets no response, when the service answers with an error status, or when
  * its content cannot be serialized or deserialized.
  * <p>
  * The package is {@link org.jspecify.annotations.NullMarked}: every type is non-null unless explicitly annotated

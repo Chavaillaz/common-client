@@ -1,23 +1,34 @@
 package com.chavaillaz.client.common;
 
+import static java.util.concurrent.CompletableFuture.failedFuture;
+import static java.util.function.UnaryOperator.identity;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.chavaillaz.client.common.exception.ClientException;
 import com.chavaillaz.client.common.exception.DeserializationException;
+import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.exception.SerializationException;
 import com.chavaillaz.client.common.model.User;
@@ -208,6 +219,35 @@ class AbstractHttpClientTest {
                 .hasMessage("Service responded with 404: Not Found for GET http://localhost:8080/user")
                 .extracting(ResponseException::getStatusCode, ResponseException::getBody)
                 .containsExactly(404, "Not Found");
+    }
+
+    @Test
+    @DisplayName("Fails with the exception of the HTTP client as cause of one naming the request")
+    void testReceiveFailure() {
+        Exception failure = new IOException("Connection reset");
+
+        assertThat(client.receive(failedFuture(failure), "GET", "http://localhost:8080/user", identity()))
+                .failsWithin(Duration.ofSeconds(30))
+                .withThrowableOfType(ExecutionException.class)
+                .havingCause()
+                .isInstanceOf(RequestException.class)
+                .withMessage("Request GET http://localhost:8080/user failed")
+                .withCause(failure);
+    }
+
+    @ParameterizedTest
+    @MethodSource("failuresToKeep")
+    @DisplayName("Fails with a client exception, an error or a cancellation as it is")
+    void testReceiveFailureToKeep(Throwable failure) {
+        CompletableFuture<?> response = client.receive(failedFuture(failure), "GET", "http://localhost:8080/user", identity());
+
+        assertThat(response.handle((received, thrown) -> thrown))
+                .succeedsWithin(Duration.ofSeconds(30))
+                .isSameAs(failure);
+    }
+
+    static Stream<Throwable> failuresToKeep() {
+        return Stream.of(new ClientException("Unreadable"), new OutOfMemoryError(), new CancellationException());
     }
 
     /**

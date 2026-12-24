@@ -29,6 +29,7 @@ import static org.assertj.core.api.InstanceOfAssertFactories.type;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.URLDecoder;
@@ -53,6 +54,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.chavaillaz.client.common.exception.DeserializationException;
+import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.security.AnonymousAuthentication;
 import com.chavaillaz.client.common.security.Authentication;
@@ -85,13 +87,6 @@ public abstract class AbstractUserApiTest {
      * @return The API of users
      */
     protected abstract UserApi newUserApi(String baseUrl, Duration limit);
-
-    /**
-     * Gives the exception the client fails with when nothing listens at the address of the service.
-     *
-     * @return The type of the exception
-     */
-    protected abstract Class<? extends Exception> unreachableException();
 
     @BeforeEach
     void setup() {
@@ -240,7 +235,10 @@ public abstract class AbstractUserApiTest {
         try (UserApi api = newUserApi("http://localhost:" + port, new AnonymousAuthentication(), null)) {
             assertThatExceptionOfType(CompletionException.class)
                     .isThrownBy(() -> api.getUser().join())
-                    .withCauseInstanceOf(unreachableException());
+                    .havingCause()
+                    .isInstanceOf(RequestException.class)
+                    .withMessage("Request GET http://localhost:" + port + "/user failed")
+                    .withCauseInstanceOf(ConnectException.class);
         }
     }
 
@@ -270,7 +268,8 @@ public abstract class AbstractUserApiTest {
         try (UserApi api = newUserApi("http://localhost:" + service.getAddress().getPort(), Duration.ofMillis(200))) {
             assertThat(api.getUser())
                     .failsWithin(Duration.ofSeconds(30))
-                    .withThrowableOfType(ExecutionException.class);
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(RequestException.class);
         } finally {
             service.stop(0);
         }

@@ -14,6 +14,10 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.util.Collection;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
 import lombok.Getter;
@@ -23,7 +27,9 @@ import tools.jackson.databind.JavaType;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import com.chavaillaz.client.common.exception.ClientException;
 import com.chavaillaz.client.common.exception.DeserializationException;
+import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.exception.SerializationException;
 import com.chavaillaz.client.common.security.Authentication;
@@ -210,6 +216,40 @@ public abstract class AbstractHttpClient {
      */
     public ResponseException responseException(String method, String url, int code, @Nullable String body) {
         return new ResponseException(method, url, code, body);
+    }
+
+    /**
+     * Gives the response of a request once checked, or fails with a {@link ClientException}, whatever the HTTP client
+     * fails with: a {@link RequestException} having it as cause, unless the check throws another one.
+     * An {@link Error} and the cancellation of the exchange stay what they are.
+     *
+     * @param exchange The future response of the HTTP client
+     * @param method   The request method
+     * @param url      The request URL
+     * @param check    The function giving the response back, or throwing the exception of an error response
+     * @param <T>      The response type
+     * @return A {@link CompletableFuture} with the response
+     */
+    protected <T> CompletableFuture<T> receive(CompletableFuture<T> exchange, String method, String url, UnaryOperator<T> check) {
+        // Of the same kind as the exchange: cancelling a future of the JDK client, or one derived from it, aborts it
+        CompletableFuture<T> result = exchange.newIncompleteFuture();
+        exchange.thenApply(check).whenComplete((response, failure) -> {
+            if (failure != null) {
+                result.completeExceptionally(failure(method, url, failure));
+            } else {
+                result.complete(response);
+            }
+        });
+        return result;
+    }
+
+    private static Throwable failure(String method, String url, Throwable failure) {
+        if (failure instanceof CompletionException && failure.getCause() != null) {
+            return failure(method, url, failure.getCause());
+        }
+        return failure instanceof ClientException || failure instanceof CancellationException || failure instanceof Error
+                ? failure
+                : new RequestException(method, url, failure);
     }
 
 }
