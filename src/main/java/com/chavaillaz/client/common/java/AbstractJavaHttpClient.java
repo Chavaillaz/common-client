@@ -1,7 +1,9 @@
 package com.chavaillaz.client.common.java;
 
 import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -9,6 +11,9 @@ import java.net.http.HttpRequest.BodyPublisher;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.net.http.HttpResponse.BodySubscriber;
+import java.net.http.HttpResponse.BodySubscribers;
+import java.net.http.HttpResponse.ResponseInfo;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
@@ -76,7 +81,9 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
                     response.request().method(),
                     response.request().uri().toString(),
                     response.statusCode(),
-                    Objects.toString(response.body(), null)
+                    response.body() instanceof ByteArrayInputStream error
+                            ? new String(error.readAllBytes(), UTF_8)
+                            : Objects.toString(response.body(), null)
             );
         }
         return response;
@@ -115,9 +122,19 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
      * @return A {@link CompletableFuture} with the input stream
      */
     protected CompletableFuture<InputStream> sendAsync(HttpRequest.Builder requestBuilder) {
-        return client.sendAsync(requestBuilder.build(), BodyHandlers.ofInputStream())
+        return client.sendAsync(requestBuilder.build(), AbstractJavaHttpClient::streamBody)
                 .thenApply(this::checkResponse)
                 .thenApply(HttpResponse::body);
+    }
+
+    /**
+     * Gives the body of a response as a stream, once received for the one of an error: {@link #checkResponse} reads its
+     * text, and nobody closes its stream, which would otherwise keep the connection open.
+     */
+    private static BodySubscriber<InputStream> streamBody(ResponseInfo response) {
+        return response.statusCode() >= 400
+                ? BodySubscribers.mapping(BodyHandlers.ofString().apply(response), body -> new ByteArrayInputStream(body.getBytes(UTF_8)))
+                : BodySubscribers.ofInputStream();
     }
 
     @Override
