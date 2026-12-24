@@ -143,8 +143,9 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
      * @return A {@link CompletableFuture} with the response
      */
     protected <T> CompletableFuture<HttpResponse<T>> sendAsyncBase(HttpRequest.Builder requestBuilder, BodyHandler<T> bodyHandler) {
-        return SilenceLimit.sendAsync(client, requestBuilder, bodyHandler)
-                .thenApply(this::checkResponse);
+        HttpRequest request = requestBuilder.build();
+        return receive(SilenceLimit.sendAsync(client, requestBuilder, bodyHandler),
+                request.method(), request.uri().toString(), this::checkResponse);
     }
 
     /**

@@ -1,12 +1,13 @@
 package com.chavaillaz.client.common.okhttp;
 
+import static com.chavaillaz.client.common.okhttp.OkHttpUtils.getBodyOrError;
 import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.concurrent.CompletableFuture;
 
-import lombok.SneakyThrows;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -17,6 +18,7 @@ import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JavaType;
 
 import com.chavaillaz.client.common.AbstractHttpClient;
+import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.security.Authentication;
 
 /**
@@ -121,9 +123,26 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      * @return A {@link CompletableFuture} with the response
      */
     protected CompletableFuture<Response> sendAsyncBase(Request.Builder requestBuilder) {
-        CompletableFuture<Response> completableFuture = new CompletableFuture<>();
-        client.newCall(requestBuilder.build()).enqueue(new CompletableFutureCallback(this, completableFuture));
-        return completableFuture;
+        Request request = requestBuilder.build();
+        CompletableFuture<Response> exchange = new CompletableFuture<>();
+        client.newCall(request).enqueue(new CompletableFutureCallback(exchange));
+        return receive(exchange, request.method(), url(request), response -> checkResponse(request, response));
+    }
+
+    private Response checkResponse(Request request, Response response) {
+        if (response.code() >= 400) {
+            throw responseException(
+                    request.method(),
+                    url(request),
+                    response.code(),
+                    getBodyOrError(response)
+            );
+        }
+        return response;
+    }
+
+    private static String url(Request request) {
+        return request.url().toString();
     }
 
     /**
@@ -134,11 +153,12 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      * @param <T>      The desired domain object type
      * @return The instance of the given type
      */
-    @SneakyThrows
     protected <T> @Nullable T handleResponse(Response response, JavaType type) {
         // A response without content, such as a 204, has an empty body, from which nothing is deserialized
         try (ResponseBody body = response.body()) {
             return deserialize(body.string(), type);
+        } catch (IOException e) {
+            throw new RequestException(response.request().method(), url(response.request()), e);
         }
     }
 

@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import java.io.IOException;
-import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.http.HttpRequest;
 import java.time.Duration;
@@ -42,11 +41,6 @@ class JavaHttpTest extends AbstractUserApiTest {
             }
 
         };
-    }
-
-    @Override
-    protected Class<? extends Exception> unreachableException() {
-        return ConnectException.class;
     }
 
     @Test

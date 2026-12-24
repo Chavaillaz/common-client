@@ -87,6 +87,8 @@ personal access token (classic) with the `read:packages` scope, which goes in th
     - Make them extend [Client](src/main/java/com/chavaillaz/client/common/Client.java) to have methods to set
       proxy and authentication information
     - Always return completable futures, either `CompletableFuture<YourDomainType>` or `CompletableFuture<Void>`
+    - They fail with a [ClientException](src/main/java/com/chavaillaz/client/common/exception/ClientException.java):
+      `ResponseException` when the service answers with an error, `RequestException` when it does not answer
 - Create the authentication method for your service (in case it does not already exist) by extending
   [Authentication](src/main/java/com/chavaillaz/client/common/security/Authentication.java)
     - Presently, there are token and password authentications available
@@ -125,6 +127,8 @@ follows, which no compiler tells:
 - **Java HTTP sends a body beyond 65,535 bytes, or of unknown length, over HTTP/1.1**, as it does not tell when such a
   body is sent over HTTP/2. A service speaking only HTTP/2 needs requests asking for that `version`, whose limit then
   includes the whole upload.
+- **A request without response fails with a `RequestException`**, whose cause is the exception of the HTTP client. Java
+  HTTP and Vert.x gave that one itself.
 - **Every client sends a form URL-encoded in UTF-8.** Apache HTTP encoded it in ISO-8859-1, and OkHttp sent it as
   `multipart/form-data`: a service reading only that one needs a `MultipartBody` instead of `OkHttpUtils.formData`.
 

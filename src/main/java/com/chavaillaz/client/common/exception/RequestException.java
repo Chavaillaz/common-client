@@ -5,7 +5,7 @@ import static org.apache.commons.lang3.StringUtils.SPACE;
 import java.io.Serial;
 
 /**
- * Exception in case the request fails before getting a response from the server.
+ * Exception in case the request gets no response from the server, or only the beginning of one.
  */
 public class RequestException extends ClientException {
 
