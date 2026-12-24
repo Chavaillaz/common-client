@@ -202,14 +202,12 @@ class AbstractHttpClientTest {
     }
 
     @Test
-    @DisplayName("Creates the exception of an error response, naming the request when given")
+    @DisplayName("Creates the exception of an error response, naming the request")
     void testResponseException() {
-        assertThat(client.responseException(404, "Not Found"))
-                .hasMessage("Service responded with 404: Not Found")
+        assertThat(client.responseException("GET", "http://localhost:8080/user", 404, "Not Found"))
+                .hasMessage("Service responded with 404: Not Found for GET http://localhost:8080/user")
                 .extracting(ResponseException::getStatusCode, ResponseException::getBody)
                 .containsExactly(404, "Not Found");
-        assertThat(client.responseException("GET", "http://localhost:8080/user", 404, "Not Found"))
-                .hasMessage("Service responded with 404: Not Found for GET http://localhost:8080/user");
     }
 
     /**

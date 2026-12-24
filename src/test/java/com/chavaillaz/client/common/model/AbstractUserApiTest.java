@@ -49,6 +49,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.chavaillaz.client.common.exception.DeserializationException;
 import com.chavaillaz.client.common.exception.ResponseException;
@@ -196,6 +198,21 @@ public abstract class AbstractUserApiTest {
                     .asInstanceOf(type(ResponseException.class))
                     .extracting(ResponseException::getStatusCode, ResponseException::getBody)
                     .containsExactly(404, "Not Found");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://users.invalid", "http://users.invalid:8080"})
+    @DisplayName("Names the request of an error response, by its method and its whole URL")
+    void testErrorResponseRequest(String baseUrl, WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get("/groups/R%26D/user?startAt=10").willReturn(aResponse().withStatus(404).withBody("\"Not Found\"")));
+        ProxyConfiguration proxy = ProxyConfiguration.from("localhost", wiremock.getHttpPort());
+
+        try (UserApi api = newUserApi(baseUrl, new AnonymousAuthentication(), proxy)) {
+            assertThatExceptionOfType(CompletionException.class)
+                    .isThrownBy(() -> api.getGroupUser("R&D", 10).join())
+                    .havingCause()
+                    .withMessage("Service responded with 404: Not Found for GET " + baseUrl + "/groups/R%26D/user?startAt=10");
         }
     }
 
