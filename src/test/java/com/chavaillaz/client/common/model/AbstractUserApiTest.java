@@ -173,6 +173,21 @@ public abstract class AbstractUserApiTest {
     }
 
     @Test
+    @DisplayName("Fails with the status and the body of an error response, also when asked for a stream")
+    void testErrorResponseToStream(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_AVATAR).willReturn(aResponse().withStatus(404).withBody("\"Not Found\"")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThatExceptionOfType(CompletionException.class)
+                    .isThrownBy(() -> api.getAvatar().join())
+                    .havingCause()
+                    .asInstanceOf(type(ResponseException.class))
+                    .extracting(ResponseException::getStatusCode, ResponseException::getBody)
+                    .containsExactly(404, "Not Found");
+        }
+    }
+
+    @Test
     @DisplayName("Fails with what the client throws when it cannot read an error response")
     void testUnreadableErrorResponse(WireMockRuntimeInfo wiremock) throws IOException {
         stubFor(get(URL_USER).willReturn(aResponse().withStatus(502).withBody("<html>Bad Gateway</html>")));
