@@ -11,7 +11,6 @@ import java.util.stream.Stream;
 
 import lombok.SneakyThrows;
 import org.apache.hc.client5.http.config.ConnectionConfig;
-import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.cookie.BasicCookieStore;
 import org.apache.hc.client5.http.entity.mime.FileBody;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
@@ -20,6 +19,7 @@ import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBu
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.NameValuePair;
 import org.apache.hc.core5.http.message.BasicNameValuePair;
+import org.apache.hc.core5.reactor.IOReactorConfig;
 import org.apache.hc.core5.util.Timeout;
 import org.jspecify.annotations.Nullable;
 
@@ -36,6 +36,7 @@ public final class ApacheHttpUtils {
 
     /**
      * Creates a new asynchronous Apache HTTP client builder with default configuration (30 seconds timeout).
+     * Once connected, the timeout is on the silence of the connection, which requests to a host share over HTTP/2.
      *
      * @param proxy The proxy configuration
      * @return The corresponding client
@@ -49,11 +50,11 @@ public final class ApacheHttpUtils {
                 .setConnectionManager(PoolingAsyncClientConnectionManagerBuilder.create()
                         .setDefaultConnectionConfig(ConnectionConfig.custom()
                                 .setConnectTimeout(Timeout.ofSeconds(30))
-                                .setSocketTimeout(null)
                                 .build())
                         .build())
-                .setDefaultRequestConfig(RequestConfig.custom()
-                        .setResponseTimeout(null)
+                // Not the response timeout of a request: over HTTP/2, it cuts a long upload and misses a silent connection
+                .setIOReactorConfig(IOReactorConfig.custom()
+                        .setSoTimeout(Timeout.ofSeconds(30))
                         .build());
     }
 

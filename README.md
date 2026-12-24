@@ -115,8 +115,11 @@ follows, which no compiler tells:
 - **The values of a URL are percent-encoded.** A template giving several segments of the path in one value, or a value
   the application encodes itself, has to ask for it as it is, with `{+0}` instead of `{0}`. An apostrophe is written
   once, no longer doubled.
-- **Vert.x gives up on a service silent for 30 seconds**, no longer for 30,000. A slower one needs options with a longer
-  `setIdleTimeout`, as does a body given in one buffer which takes longer to send.
+- **Apache HTTP and Vert.x give up on a service silent for 30 seconds**, as OkHttp already did. A slower one needs a
+  longer limit:
+    - With Apache HTTP, the `setSoTimeout` of an `IOReactorConfig` given to the builder of the client, the response
+      timeout of a request only replacing it over HTTP/1.1
+    - With Vert.x, the `setIdleTimeout` of the options, as does a body given in one buffer which takes longer to send
 - **Every client sends a form URL-encoded in UTF-8.** Apache HTTP encoded it in ISO-8859-1, and OkHttp sent it as
   `multipart/form-data`: a service reading only that one needs a `MultipartBody` instead of `OkHttpUtils.formData`.
 
