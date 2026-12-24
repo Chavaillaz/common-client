@@ -39,15 +39,18 @@ public class CompletableFutureCallback implements FutureCallback<SimpleHttpRespo
     @Override
     public void completed(SimpleHttpResponse response) {
         log.debug("Request {} completed: {}", request, response);
-        if (response.getCode() >= 400) {
-            future.completeExceptionally(
-                    client.responseException(
-                            request.getMethod(),
-                            request.getRequestUri(),
-                            response.getCode(),
-                            response.getBodyText()));
-        } else {
+        try {
+            if (response.getCode() >= 400) {
+                throw client.responseException(
+                        request.getMethod(),
+                        request.getRequestUri(),
+                        response.getCode(),
+                        response.getBodyText());
+            }
             future.complete(response);
+        } catch (Throwable e) {
+            // The exception of the response, or what the client threw when creating it: nothing else ends the future
+            future.completeExceptionally(e);
         }
     }
 

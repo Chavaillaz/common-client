@@ -122,10 +122,14 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
      * @param completableFuture The completable future to update
      */
     protected void handleResponse(HttpResponse<Buffer> response, CompletableFuture<HttpResponse<Buffer>> completableFuture) {
-        if (response.statusCode() >= 400) {
-            completableFuture.completeExceptionally(responseException(response.statusCode(), response.bodyAsString()));
-        } else {
+        try {
+            if (response.statusCode() >= 400) {
+                throw responseException(response.statusCode(), response.bodyAsString());
+            }
             completableFuture.complete(response);
+        } catch (Throwable e) {
+            // The exception of the response, or what was thrown when creating it: nothing else ends the future
+            completableFuture.completeExceptionally(e);
         }
     }
 

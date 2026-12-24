@@ -33,8 +33,10 @@ import java.net.ServerSocket;
 import java.net.URLDecoder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.function.BiConsumer;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
@@ -45,6 +47,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.chavaillaz.client.common.exception.DeserializationException;
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.security.AnonymousAuthentication;
 import com.chavaillaz.client.common.security.Authentication;
@@ -156,7 +159,7 @@ public abstract class AbstractUserApiTest {
     @Test
     @DisplayName("Fails with the status and the body of an error response")
     void testErrorResponse(WireMockRuntimeInfo wiremock) throws IOException {
-        stubFor(get(URL_USER).willReturn(aResponse().withStatus(404).withBody("Not Found")));
+        stubFor(get(URL_USER).willReturn(aResponse().withStatus(404).withBody("\"Not Found\"")));
 
         try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
             CompletionException failure = assertThatExceptionOfType(CompletionException.class)
@@ -166,6 +169,19 @@ public abstract class AbstractUserApiTest {
                     .asInstanceOf(type(ResponseException.class))
                     .extracting(ResponseException::getStatusCode, ResponseException::getBody)
                     .containsExactly(404, "Not Found");
+        }
+    }
+
+    @Test
+    @DisplayName("Fails with what the client throws when it cannot read an error response")
+    void testUnreadableErrorResponse(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(aResponse().withStatus(502).withBody("<html>Bad Gateway</html>")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(api.getUser())
+                    .failsWithin(Duration.ofSeconds(30))
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(DeserializationException.class);
         }
     }
 
