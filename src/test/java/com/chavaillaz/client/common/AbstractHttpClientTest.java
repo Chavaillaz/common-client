@@ -2,14 +2,20 @@ package com.chavaillaz.client.common;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.chavaillaz.client.common.exception.DeserializationException;
 import com.chavaillaz.client.common.exception.ResponseException;
@@ -36,6 +42,77 @@ class AbstractHttpClientTest {
     void testUrlWithScheme() {
         assertThat(client.url("https://other.host/users/{0}", "chuck"))
                 .hasToString("https://other.host/users/chuck");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"en-US", "de-CH", "fr-CH", "ar-EG"})
+    @DisplayName("Writes a number with its digits alone, whatever the default locale")
+    void testUrlOfNumber(String languageTag) {
+        Locale defaultLocale = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag(languageTag));
+        try {
+            assertThat(client.url("/users?startAt={0}&maxResults={1,number,#}", 1000, 5000L))
+                    .hasToString("http://localhost:8080/users?startAt=1000&maxResults=5000");
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
+    }
+
+    @Test
+    @DisplayName("Writes a decimal in full, without exponent")
+    void testUrlOfDecimal() {
+        assertThat(client.url("/places?lat={0}&lon={1}&radius={2}&limit={3}", 46.8064123, 0.00001f, 1.5e10, new BigDecimal("1E+3")))
+                .hasToString("http://localhost:8080/places?lat=46.8064123&lon=0.00001&radius=15000000000&limit=1000");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "John Doe, John%20Doe",
+            "x&role=admin, x%26role%3Dadmin",
+            "a/../../admin, a%2F..%2F..%2Fadmin",
+            "C#, C%23",
+            "50%, 50%25",
+            "1+1, 1%2B1",
+            "Zoë 日本, Zo%C3%AB%20%E6%97%A5%E6%9C%AC",
+            "~a_b-c.d, ~a_b-c.d"
+    })
+    @DisplayName("Encodes a value, which stays one segment of the path and one value of the query whatever it holds")
+    void testUrlOfEncodedValue(String value, String encoded) {
+        assertThat(client.url("/users/{0}/avatar?name={0}", value))
+                .hasToString("http://localhost:8080/users/" + encoded + "/avatar?name=" + encoded);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {".", ".."})
+    @DisplayName("Refuses a value leading to another path, which encoding it would not prevent, but in the query")
+    void testUrlOfDots(String value) {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> client.url("/users/{0}", value))
+                .withMessage("Value " + value + " for {0} leads out of /users/{0}");
+        assertThat(client.url("/files?folder={0}", value))
+                .hasToString("http://localhost:8080/files?folder=" + value);
+    }
+
+    @Test
+    @DisplayName("Takes a value as it is when its placeholder asks for it")
+    void testUrlOfValueAsItIs() {
+        assertThat(client.url("/files/{+0}?{+1}", "folder/$1/a%20file.txt", "version=2&raw=true"))
+                .hasToString("http://localhost:8080/files/folder/$1/a%20file.txt?version=2&raw=true");
+    }
+
+    @Test
+    @DisplayName("Keeps the apostrophes of a URL, replacing the placeholders between and after them")
+    void testUrlWithApostrophe() {
+        assertThat(client.url("/users?filter=name='{0}'&startAt={1}", "chuck", 7))
+                .hasToString("http://localhost:8080/users?filter=name='chuck'&startAt=7");
+    }
+
+    @Test
+    @DisplayName("Refuses a placeholder without parameter, naming it")
+    void testUrlWithoutParameter() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> client.url("/users/{0}/groups/{1}", "chuck"))
+                .withMessage("No parameter for {1} in /users/{0}/groups/{1}");
     }
 
     @Test

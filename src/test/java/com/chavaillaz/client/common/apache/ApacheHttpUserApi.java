@@ -31,6 +31,11 @@ public class ApacheHttpUserApi extends AbstractApacheHttpClient implements UserA
     }
 
     @Override
+    public CompletableFuture<User> getGroupUser(String group, int startAt) {
+        return sendAsync(requestBuilder(get(), URL_GROUP_USER, group, startAt), User.class);
+    }
+
+    @Override
     public CompletableFuture<InputStream> getAvatar() {
         return sendAsync(requestBuilder(get(), URL_AVATAR));
     }

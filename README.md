@@ -99,10 +99,22 @@ personal access token (classic) with the `read:packages` scope, which goes in th
       [AbstractOkHttpClient](src/main/java/com/chavaillaz/client/common/okhttp/AbstractOkHttpClient.java)
     - For Vert.x:
       [AbstractVertxHttpClient](src/main/java/com/chavaillaz/client/common/vertx/AbstractVertxHttpClient.java)
+    - Write the URL of a request with its parameters in braces, such as `/users/{0}`: each value is percent-encoded,
+      whatever it holds, unless `{+0}` asks for it as it is, to give several segments of the path or a value already
+      encoded
 - Create a central client to manage and get other ones by extending
   [AbstractClient](src/main/java/com/chavaillaz/client/common/AbstractClient.java)
     - Use [LazyCachedObject](src/main/java/com/chavaillaz/client/common/utility/LazyCachedObject.java) to simplify
       the cache management of your clients
+
+### Coming from version 2
+
+Version 3 moves to Jackson 3, OkHttp 5 and Vert.x 5, with the changes they bring. The library itself changes what
+follows, which no compiler tells:
+
+- **The values of a URL are percent-encoded.** A template giving several segments of the path in one value, or a value
+  the application encodes itself, has to ask for it as it is, with `{+0}` instead of `{0}`. An apostrophe is written
+  once, no longer doubled.
 
 ## Contributing
 

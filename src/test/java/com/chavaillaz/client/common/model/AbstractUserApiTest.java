@@ -102,6 +102,19 @@ public abstract class AbstractUserApiTest {
     }
 
     @Test
+    @DisplayName("Asks for the URL holding the values given, whatever their characters")
+    void testGetGroupUser(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(urlEqualTo("/groups/R%26D%20%2F%20Z%C3%BCrich/user?startAt=1000"))
+                .willReturn(okJson("{\"username\": \"Member\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(api.getGroupUser("R&D / Zürich", 1000).join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Member");
+        }
+    }
+
+    @Test
     @DisplayName("Sends the body it serializes as JSON")
     void testUpdateUser(WireMockRuntimeInfo wiremock) throws IOException {
         stubFor(put(URL_USER)
