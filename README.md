@@ -115,6 +115,7 @@ follows, which no compiler tells:
 - **The values of a URL are percent-encoded.** A template giving several segments of the path in one value, or a value
   the application encodes itself, has to ask for it as it is, with `{+0}` instead of `{0}`. An apostrophe is written
   once, no longer doubled.
+- **Apache HTTP sends a form in UTF-8**, as the other clients do, no longer in ISO-8859-1.
 
 ## Contributing
 
