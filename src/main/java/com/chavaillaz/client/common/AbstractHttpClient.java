@@ -202,18 +202,6 @@ public abstract class AbstractHttpClient {
      * Creates a new response exception, called in case the request didn't return a success code.
      * Override this method to parse the body returned in order to obtain an understandable error message.
      *
-     * @param code The status code returned
-     * @param body The content body
-     * @return The response exception
-     */
-    public ResponseException responseException(int code, @Nullable String body) {
-        return new ResponseException(code, body);
-    }
-
-    /**
-     * Creates a new response exception, called in case the request didn't return a success code.
-     * Override this method to parse the body returned in order to obtain an understandable error message.
-     *
      * @param method The request method
      * @param url    The request URL
      * @param code   The status code returned

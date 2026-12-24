@@ -1,5 +1,6 @@
 package com.chavaillaz.client.common.apache;
 
+import java.net.URISyntaxException;
 import java.util.concurrent.CompletableFuture;
 
 import lombok.extern.slf4j.Slf4j;
@@ -43,7 +44,7 @@ public class CompletableFutureCallback implements FutureCallback<SimpleHttpRespo
             if (response.getCode() >= 400) {
                 throw client.responseException(
                         request.getMethod(),
-                        request.getRequestUri(),
+                        url(),
                         response.getCode(),
                         response.getBodyText());
             }
@@ -60,7 +61,7 @@ public class CompletableFutureCallback implements FutureCallback<SimpleHttpRespo
         future.completeExceptionally(
                 new RequestException(
                         request.getMethod(),
-                        request.getRequestUri(),
+                        url(),
                         exception));
     }
 
@@ -68,6 +69,18 @@ public class CompletableFutureCallback implements FutureCallback<SimpleHttpRespo
     public void cancelled() {
         log.debug("Request {} cancelled", request);
         future.cancel(false);
+    }
+
+    /**
+     * Gives the whole URL of the request, whose {@code getRequestUri()} is the path alone.
+     */
+    private String url() {
+        try {
+            return request.getUri().toString();
+        } catch (URISyntaxException e) {
+            // The client sends it all the same
+            return e.getInput();
+        }
     }
 
 }
