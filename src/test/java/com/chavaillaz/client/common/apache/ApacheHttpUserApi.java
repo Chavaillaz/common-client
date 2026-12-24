@@ -14,7 +14,9 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import org.apache.hc.client5.http.impl.async.CloseableHttpAsyncClient;
+import org.jspecify.annotations.Nullable;
 
+import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.model.User;
 import com.chavaillaz.client.common.model.UserApi;
 import com.chavaillaz.client.common.security.Authentication;
@@ -60,6 +62,11 @@ public class ApacheHttpUserApi extends AbstractApacheHttpClient implements UserA
         return sendAsync(requestBuilder(post(), URL_PREFERENCES)
                 .setHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_FORM)
                 .addParameters(formData(preferences)), Void.class);
+    }
+
+    @Override
+    public ResponseException responseException(String method, String url, int code, @Nullable String body) {
+        return super.responseException(method, url, code, deserialize(body, String.class));
     }
 
 }
