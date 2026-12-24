@@ -12,6 +12,9 @@ import java.net.http.HttpClient;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
+import org.jspecify.annotations.Nullable;
+
+import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.model.User;
 import com.chavaillaz.client.common.model.UserApi;
 import com.chavaillaz.client.common.security.Authentication;
@@ -27,6 +30,11 @@ public class JavaHttpUserApi extends AbstractJavaHttpClient implements UserApi {
     @Override
     public CompletableFuture<User> getUser() {
         return sendAsync(requestBuilder(URL_USER).GET(), User.class);
+    }
+
+    @Override
+    public CompletableFuture<User> getGroupUser(String group, int startAt) {
+        return sendAsync(requestBuilder(URL_GROUP_USER, group, startAt).GET(), User.class);
     }
 
     @Override
@@ -56,6 +64,11 @@ public class JavaHttpUserApi extends AbstractJavaHttpClient implements UserApi {
         return sendAsync(requestBuilder(URL_PREFERENCES)
                 .setHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_FORM)
                 .POST(formData(preferences)), Void.class);
+    }
+
+    @Override
+    public ResponseException responseException(String method, String url, int code, @Nullable String body) {
+        return super.responseException(method, url, code, deserialize(body, String.class));
     }
 
 }

@@ -1,14 +1,20 @@
 package com.chavaillaz.client.common.java;
 
 import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublisher;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandler;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.net.http.HttpResponse.BodySubscriber;
+import java.net.http.HttpResponse.BodySubscribers;
+import java.net.http.HttpResponse.ResponseInfo;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
@@ -76,7 +82,9 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
                     response.request().method(),
                     response.request().uri().toString(),
                     response.statusCode(),
-                    Objects.toString(response.body(), null)
+                    response.body() instanceof ByteArrayInputStream error
+                            ? new String(error.readAllBytes(), UTF_8)
+                            : Objects.toString(response.body(), null)
             );
         }
         return response;
@@ -103,8 +111,7 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
      * @return A {@link CompletableFuture} with the deserialized response body
      */
     protected <T> CompletableFuture<@Nullable T> sendAsync(HttpRequest.Builder requestBuilder, JavaType returnType) {
-        return client.sendAsync(requestBuilder.build(), BodyHandlers.ofString())
-                .thenApply(this::checkResponse)
+        return sendAsyncBase(requestBuilder, BodyHandlers.ofString())
                 .thenApply(response -> deserialize(response.body(), returnType));
     }
 
@@ -115,9 +122,39 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
      * @return A {@link CompletableFuture} with the input stream
      */
     protected CompletableFuture<InputStream> sendAsync(HttpRequest.Builder requestBuilder) {
-        return client.sendAsync(requestBuilder.build(), BodyHandlers.ofInputStream())
-                .thenApply(this::checkResponse)
+        return sendAsyncBase(requestBuilder, AbstractJavaHttpClient::streamBody)
                 .thenApply(HttpResponse::body);
+    }
+
+    /**
+     * Sends a request and returns the corresponding response, or fails once the service is silent for 30 seconds.
+     * <p>
+     * The timeout of the request replaces that limit, but the JDK also applies it to the whole upload and, from Java 26
+     * on, to the whole download. The limit is also on the source of a body of known length, and on all the redirects of
+     * a request without a body together. A stream nobody reads is not limited, nor is a body of unknown length while it
+     * is sent: the service may then not be the one awaited.
+     * <p>
+     * A body beyond 65,535 bytes or of unknown length goes over HTTP/1.1, unless the request asks for a version itself:
+     * over HTTP/2, the JDK may take all of it in memory at once, and the limit then includes the time to send it.
+     *
+     * @param requestBuilder The request builder
+     * @param bodyHandler    The handler of the response body
+     * @param <T>            The response body type
+     * @return A {@link CompletableFuture} with the response
+     */
+    protected <T> CompletableFuture<HttpResponse<T>> sendAsyncBase(HttpRequest.Builder requestBuilder, BodyHandler<T> bodyHandler) {
+        return SilenceLimit.sendAsync(client, requestBuilder, bodyHandler)
+                .thenApply(this::checkResponse);
+    }
+
+    /**
+     * Gives the body of a response as a stream, once received for the one of an error: {@link #checkResponse} reads its
+     * text, and nobody closes its stream, which would otherwise keep the connection open.
+     */
+    private static BodySubscriber<InputStream> streamBody(ResponseInfo response) {
+        return response.statusCode() >= 400
+                ? BodySubscribers.mapping(BodyHandlers.ofString().apply(response), body -> new ByteArrayInputStream(body.getBytes(UTF_8)))
+                : BodySubscribers.ofInputStream();
     }
 
     @Override

@@ -6,10 +6,12 @@ import static com.chavaillaz.client.common.model.UserApi.URL_USER;
 import static com.chavaillaz.client.common.model.UserApi.stubForUserApi;
 import static com.github.tomakehurst.wiremock.client.WireMock.aMultipart;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.binaryEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.findAll;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.noContent;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
@@ -19,6 +21,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
@@ -26,22 +29,28 @@ import static org.assertj.core.api.InstanceOfAssertFactories.type;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.URLDecoder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.function.BiConsumer;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
-import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.chavaillaz.client.common.exception.DeserializationException;
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.security.AnonymousAuthentication;
 import com.chavaillaz.client.common.security.Authentication;
@@ -67,24 +76,20 @@ public abstract class AbstractUserApiTest {
     protected abstract UserApi newUserApi(String baseUrl, Authentication authentication, @Nullable ProxyConfiguration proxy);
 
     /**
+     * Creates the API of users giving up on a service silent for the time given, which it sets as an application does.
+     *
+     * @param baseUrl The base URL of the service
+     * @param limit   The limit on the silence of the service
+     * @return The API of users
+     */
+    protected abstract UserApi newUserApi(String baseUrl, Duration limit);
+
+    /**
      * Gives the exception the client fails with when nothing listens at the address of the service.
      *
      * @return The type of the exception
      */
     protected abstract Class<? extends Exception> unreachableException();
-
-    /**
-     * Gives the request sending the given entry of a form, which the clients encode as a URL query.
-     *
-     * @param name  The name of the entry
-     * @param value The value of the entry
-     * @return The pattern of the request
-     */
-    protected RequestPatternBuilder formRequest(String name, String value) {
-        return postRequestedFor(urlEqualTo(URL_PREFERENCES))
-                .withHeader("Content-Type", containing("application/x-www-form-urlencoded"))
-                .withFormParam(name, equalTo(value));
-    }
 
     @BeforeEach
     void setup() {
@@ -98,6 +103,19 @@ public abstract class AbstractUserApiTest {
             assertThat(api.getUser().join())
                     .extracting(User::getUsername)
                     .isEqualTo("WireMock");
+        }
+    }
+
+    @Test
+    @DisplayName("Asks for the URL holding the values given, whatever their characters")
+    void testGetGroupUser(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(urlEqualTo("/groups/R%26D%20%2F%20Z%C3%BCrich/user?startAt=1000"))
+                .willReturn(okJson("{\"username\": \"Member\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(api.getGroupUser("R&D / Zürich", 1000).join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Member");
         }
     }
 
@@ -153,7 +171,7 @@ public abstract class AbstractUserApiTest {
     @Test
     @DisplayName("Fails with the status and the body of an error response")
     void testErrorResponse(WireMockRuntimeInfo wiremock) throws IOException {
-        stubFor(get(URL_USER).willReturn(aResponse().withStatus(404).withBody("Not Found")));
+        stubFor(get(URL_USER).willReturn(aResponse().withStatus(404).withBody("\"Not Found\"")));
 
         try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
             CompletionException failure = assertThatExceptionOfType(CompletionException.class)
@@ -163,6 +181,34 @@ public abstract class AbstractUserApiTest {
                     .asInstanceOf(type(ResponseException.class))
                     .extracting(ResponseException::getStatusCode, ResponseException::getBody)
                     .containsExactly(404, "Not Found");
+        }
+    }
+
+    @Test
+    @DisplayName("Fails with the status and the body of an error response, also when asked for a stream")
+    void testErrorResponseToStream(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_AVATAR).willReturn(aResponse().withStatus(404).withBody("\"Not Found\"")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThatExceptionOfType(CompletionException.class)
+                    .isThrownBy(() -> api.getAvatar().join())
+                    .havingCause()
+                    .asInstanceOf(type(ResponseException.class))
+                    .extracting(ResponseException::getStatusCode, ResponseException::getBody)
+                    .containsExactly(404, "Not Found");
+        }
+    }
+
+    @Test
+    @DisplayName("Fails with what the client throws when it cannot read an error response")
+    void testUnreadableErrorResponse(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(aResponse().withStatus(502).withBody("<html>Bad Gateway</html>")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(api.getUser())
+                    .failsWithin(Duration.ofSeconds(30))
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(DeserializationException.class);
         }
     }
 
@@ -178,6 +224,38 @@ public abstract class AbstractUserApiTest {
             assertThatExceptionOfType(CompletionException.class)
                     .isThrownBy(() -> api.getUser().join())
                     .withCauseInstanceOf(unreachableException());
+        }
+    }
+
+    @Test
+    @DisplayName("Fails when the service does not answer")
+    void testSilentService() throws IOException {
+        assertThatSilenceFails(exchange -> {
+            // Neither answers nor closes the connection
+        });
+    }
+
+    @Test
+    @DisplayName("Fails when the service stops in the middle of its answer")
+    void testUnfinishedResponse() throws IOException {
+        assertThatSilenceFails(exchange -> {
+            exchange.sendResponseHeaders(200, 100);
+            exchange.getResponseBody().write('{');
+            exchange.getResponseBody().flush();
+        });
+    }
+
+    private void assertThatSilenceFails(HttpHandler handler) throws IOException {
+        HttpServer service = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        service.createContext("/", handler);
+        service.start();
+
+        try (UserApi api = newUserApi("http://localhost:" + service.getAddress().getPort(), Duration.ofMillis(200))) {
+            assertThat(api.getUser())
+                    .failsWithin(Duration.ofSeconds(30))
+                    .withThrowableOfType(ExecutionException.class);
+        } finally {
+            service.stop(0);
         }
     }
 
@@ -233,15 +311,36 @@ public abstract class AbstractUserApiTest {
     }
 
     @Test
-    @DisplayName("Sends the entries of a form")
+    @DisplayName("Sends a file of unknown type as binary")
+    void testUploadUnknownFile(WireMockRuntimeInfo wiremock, @TempDir Path directory) throws IOException {
+        stubFor(post(URL_AVATAR).willReturn(noContent()));
+        File avatar = Files.write(directory.resolve("avatar"), AVATAR).toFile();
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            api.uploadAvatar(avatar).join();
+        }
+
+        verify(postRequestedFor(urlEqualTo(URL_AVATAR))
+                .withAnyRequestBodyPart(aMultipart()
+                        .withName("file")
+                        .withHeader("Content-Type", containing("application/octet-stream"))
+                        .withBody(binaryEqualTo(AVATAR))));
+    }
+
+    @Test
+    @DisplayName("Sends the entries of a form, whatever their characters")
     void testUpdatePreferences(WireMockRuntimeInfo wiremock) throws IOException {
         stubFor(post(URL_PREFERENCES).willReturn(noContent()));
 
         try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
-            api.updatePreferences(Map.of("theme", "dark mode")).join();
+            api.updatePreferences(Map.of("theme", "Zoë & 日本 €")).join();
         }
 
-        verify(formRequest("theme", "dark mode"));
+        // Decoded here, as WireMock would do it with the charset of the platform
+        assertThat(findAll(postRequestedFor(urlEqualTo(URL_PREFERENCES))
+                .withHeader("Content-Type", containing("application/x-www-form-urlencoded"))))
+                .extracting(request -> URLDecoder.decode(request.getBodyAsString(), UTF_8))
+                .containsExactly("theme=Zoë & 日本 €");
     }
 
 }

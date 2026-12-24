@@ -19,6 +19,7 @@ public interface UserApi extends AutoCloseable {
     String URL_USER = "/user";
     String URL_AVATAR = "/user/avatar";
     String URL_PREFERENCES = "/user/preferences";
+    String URL_GROUP_USER = "/groups/{0}/user?startAt={1}";
 
     static void stubForUserApi() {
         stubFor(get("/user").willReturn(aResponse()
@@ -33,6 +34,15 @@ public interface UserApi extends AutoCloseable {
      * @return A {@link CompletableFuture} with the user
      */
     CompletableFuture<User> getUser();
+
+    /**
+     * Gets the first user of a group, from the given position on.
+     *
+     * @param group   The name of the group
+     * @param startAt The position to start at
+     * @return A {@link CompletableFuture} with the user
+     */
+    CompletableFuture<User> getGroupUser(String group, int startAt);
 
     /**
      * Gets the avatar of the current user.

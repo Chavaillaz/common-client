@@ -1,15 +1,20 @@
 package com.chavaillaz.client.common;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
+import static java.net.URLEncoder.encode;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.regex.Matcher.quoteReplacement;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
+import static org.apache.commons.lang3.StringUtils.containsAny;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static tools.jackson.databind.MapperFeature.ACCEPT_CASE_INSENSITIVE_PROPERTIES;
 import static tools.jackson.databind.cfg.DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS;
 
+import java.math.BigDecimal;
 import java.net.URI;
-import java.text.MessageFormat;
 import java.util.Collection;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +43,9 @@ public abstract class AbstractHttpClient {
     public static final String HEADER_CONTENT_XML = "application/xml";
     public static final String HEADER_CONTENT_FORM = "application/x-www-form-urlencoded";
 
+    // The number format changes nothing: a template used it to keep the grouping of the default locale out of a number
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\+?)(\\d+)(,number,#)?}");
+
     protected final Authentication authentication;
     protected final String baseUrl;
 
@@ -62,14 +70,43 @@ public abstract class AbstractHttpClient {
 
     /**
      * Creates a URL and replaces the parameters in it with the given method parameters.
+     * A value is percent-encoded, to stay one segment of the path or one value of the query whatever it holds, unless
+     * a plus sign precedes its index (like {+0}): it is then taken as it is, to give several segments of the path or a
+     * value already encoded.
      * Note that by giving a full URL (with scheme) it will not add the base URL to it.
      *
      * @param url        The URL with possible parameters in it (using braces like {0}, {1}, ...)
      * @param parameters The parameters value to replace in the URL (in the right order)
      * @return The final URL incorporating parameters values
+     * @throws IllegalArgumentException If the URL is not valid, if a parameter is missing, or if a value of the path is
+     *                                  {@code .} or {@code ..}, which lead to another path even when encoded
      */
     protected URI url(String url, Object... parameters) {
-        return URI.create((url.startsWith("http") ? EMPTY : this.baseUrl) + MessageFormat.format(url, parameters));
+        String path = PLACEHOLDER.matcher(url).replaceAll(placeholder -> {
+            int index = Integer.parseInt(placeholder.group(2));
+            if (index >= parameters.length) {
+                throw new IllegalArgumentException("No parameter for " + placeholder.group() + " in " + url);
+            }
+            String value = toText(parameters[index]);
+            if (!placeholder.group(1).isEmpty()) {
+                return quoteReplacement(value);
+            }
+            boolean inPath = url.lastIndexOf('?', placeholder.start()) < 0;
+            if (inPath && (value.equals(".") || value.equals(".."))) {
+                throw new IllegalArgumentException("Value " + value + " for " + placeholder.group() + " leads out of " + url);
+            }
+            // The encoding of a form, but for the space and the tilde
+            return encode(value, UTF_8).replace("+", "%20").replace("%7E", "~");
+        });
+        return URI.create((url.startsWith("http") ? EMPTY : this.baseUrl) + path);
+    }
+
+    private static String toText(Object value) {
+        String text = String.valueOf(value);
+        // A decimal is written in full, as a service may not read an exponent
+        return value instanceof Number && containsAny(text, '.', 'E')
+                ? new BigDecimal(text).stripTrailingZeros().toPlainString()
+                : text;
     }
 
     /**

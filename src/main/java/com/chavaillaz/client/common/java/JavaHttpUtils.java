@@ -33,7 +33,8 @@ public final class JavaHttpUtils {
     }
 
     /**
-     * Creates a new asynchronous Java HTTP client builder with default configuration (30 seconds timeout).
+     * Creates a new asynchronous Java HTTP client builder with default configuration (30 seconds timeout to connect).
+     * The client has no limit on the silence of a service, which {@link AbstractJavaHttpClient} gives to its requests.
      *
      * @param proxy The proxy configuration
      * @return The corresponding client
@@ -74,7 +75,7 @@ public final class JavaHttpUtils {
 
             // If value is type of Path (file) append content type with file name and file binaries, otherwise simply append key=value
             if (entry.getValue() instanceof Path path) {
-                String mimeType = Files.probeContentType(path);
+                String mimeType = Utils.getContentType(path);
                 byteArrays.add(("\"" + entry.getKey()
                         + "\"; filename=\"" + path.getFileName()
                         + "\"\r\nContent-Type: " + mimeType + "\r\n\r\n").getBytes(charset));

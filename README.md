@@ -99,10 +99,34 @@ personal access token (classic) with the `read:packages` scope, which goes in th
       [AbstractOkHttpClient](src/main/java/com/chavaillaz/client/common/okhttp/AbstractOkHttpClient.java)
     - For Vert.x:
       [AbstractVertxHttpClient](src/main/java/com/chavaillaz/client/common/vertx/AbstractVertxHttpClient.java)
+    - Write the URL of a request with its parameters in braces, such as `/users/{0}`: each value is percent-encoded,
+      whatever it holds, unless `{+0}` asks for it as it is, to give several segments of the path or a value already
+      encoded
 - Create a central client to manage and get other ones by extending
   [AbstractClient](src/main/java/com/chavaillaz/client/common/AbstractClient.java)
     - Use [LazyCachedObject](src/main/java/com/chavaillaz/client/common/utility/LazyCachedObject.java) to simplify
       the cache management of your clients
+
+### Coming from version 2
+
+Version 3 moves to Jackson 3, OkHttp 5 and Vert.x 5, with the changes they bring. The library itself changes what
+follows, which no compiler tells:
+
+- **The values of a URL are percent-encoded.** A template giving several segments of the path in one value, or a value
+  the application encodes itself, has to ask for it as it is, with `{+0}` instead of `{0}`. An apostrophe is written
+  once, no longer doubled.
+- **A request fails once the service is silent for 30 seconds**, as it already did with OkHttp. A slower service needs a
+  longer limit:
+    - With Java HTTP, the `timeout` of a request, or of all of them in an override of `requestBuilder`; the JDK also
+      applies it to the whole upload and, from Java 26 on, to the whole download
+    - With Apache HTTP, the `setSoTimeout` of an `IOReactorConfig` given to the builder of the client, the response
+      timeout of a request only replacing it over HTTP/1.1
+    - With Vert.x, the `setIdleTimeout` of the options, as does a body given in one buffer which takes longer to send
+- **Java HTTP sends a body beyond 65,535 bytes, or of unknown length, over HTTP/1.1**, as it does not tell when such a
+  body is sent over HTTP/2. A service speaking only HTTP/2 needs requests asking for that `version`, whose limit then
+  includes the whole upload.
+- **Every client sends a form URL-encoded in UTF-8.** Apache HTTP encoded it in ISO-8859-1, and OkHttp sent it as
+  `multipart/form-data`: a service reading only that one needs a `MultipartBody` instead of `OkHttpUtils.formData`.
 
 ## Contributing
 

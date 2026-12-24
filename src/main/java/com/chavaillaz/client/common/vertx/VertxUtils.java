@@ -1,6 +1,6 @@
 package com.chavaillaz.client.common.vertx;
 
-import static java.nio.file.Files.probeContentType;
+import static com.chavaillaz.client.common.utility.Utils.getContentType;
 
 import java.io.File;
 import java.util.Map;
@@ -38,7 +38,8 @@ public final class VertxUtils {
                                 .setPort(config.getPort()))
                         .orElse(null))
                 .setConnectTimeout(30_000)
-                .setIdleTimeout(30_000);
+                // In seconds, unlike the timeout above
+                .setIdleTimeout(30);
     }
 
     /**
@@ -51,7 +52,7 @@ public final class VertxUtils {
     public static MultipartForm multipartWithFiles(File... files) {
         MultipartForm form = MultipartForm.create();
         for (File file : files) {
-            form.binaryFileUpload("file", file.getName(), file.getAbsolutePath(), probeContentType(file.toPath()));
+            form.binaryFileUpload("file", file.getName(), file.getAbsolutePath(), getContentType(file.toPath()));
         }
         return form;
     }

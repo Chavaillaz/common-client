@@ -40,10 +40,14 @@ public class CompletableFutureCallback implements Callback {
     public void onResponse(Call call, Response response) {
         log.debug("{} completed: {}", call.request(), response);
 
-        if (response.code() >= 400) {
-            future.completeExceptionally(getResponseException(call, response));
-        } else {
+        try {
+            if (response.code() >= 400) {
+                throw getResponseException(call, response);
+            }
             future.complete(response);
+        } catch (Throwable e) {
+            // The exception of the response, or what the client threw when creating it: nothing else ends the future
+            future.completeExceptionally(e);
         }
     }
 

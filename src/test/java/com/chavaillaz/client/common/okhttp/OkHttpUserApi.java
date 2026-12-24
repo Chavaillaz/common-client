@@ -9,7 +9,9 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import okhttp3.OkHttpClient;
+import org.jspecify.annotations.Nullable;
 
+import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.model.User;
 import com.chavaillaz.client.common.model.UserApi;
 import com.chavaillaz.client.common.security.Authentication;
@@ -23,6 +25,11 @@ public class OkHttpUserApi extends AbstractOkHttpClient implements UserApi {
     @Override
     public CompletableFuture<User> getUser() {
         return sendAsync(requestBuilder(URL_USER).get(), User.class);
+    }
+
+    @Override
+    public CompletableFuture<User> getGroupUser(String group, int startAt) {
+        return sendAsync(requestBuilder(URL_GROUP_USER, group, startAt).get(), User.class);
     }
 
     @Override
@@ -48,6 +55,11 @@ public class OkHttpUserApi extends AbstractOkHttpClient implements UserApi {
     @Override
     public CompletableFuture<Void> updatePreferences(Map<Object, Object> preferences) {
         return sendAsync(requestBuilder(URL_PREFERENCES).post(formData(preferences)), Void.class);
+    }
+
+    @Override
+    public ResponseException responseException(String method, String url, int code, @Nullable String body) {
+        return super.responseException(method, url, code, deserialize(body, String.class));
     }
 
 }
