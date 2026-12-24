@@ -10,6 +10,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.findAll;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.noContent;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
@@ -28,7 +29,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.ServerSocket;
-import java.net.URLEncoder;
+import java.net.URLDecoder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -37,7 +38,6 @@ import java.util.function.BiConsumer;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
-import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -74,20 +74,6 @@ public abstract class AbstractUserApiTest {
      * @return The type of the exception
      */
     protected abstract Class<? extends Exception> unreachableException();
-
-    /**
-     * Gives the request sending the given entry of a form, which the clients encode as a URL query.
-     *
-     * @param name  The name of the entry
-     * @param value The value of the entry
-     * @return The pattern of the request
-     */
-    protected RequestPatternBuilder formRequest(String name, String value) {
-        // Encoded here, as WireMock would decode the form with the charset of the platform
-        return postRequestedFor(urlEqualTo(URL_PREFERENCES))
-                .withHeader("Content-Type", containing("application/x-www-form-urlencoded"))
-                .withRequestBody(equalTo(name + "=" + URLEncoder.encode(value, UTF_8)));
-    }
 
     @BeforeEach
     void setup() {
@@ -257,7 +243,11 @@ public abstract class AbstractUserApiTest {
             api.updatePreferences(Map.of("theme", "Zoë & 日本 €")).join();
         }
 
-        verify(formRequest("theme", "Zoë & 日本 €"));
+        // Decoded here, as WireMock would do it with the charset of the platform
+        assertThat(findAll(postRequestedFor(urlEqualTo(URL_PREFERENCES))
+                .withHeader("Content-Type", containing("application/x-www-form-urlencoded"))))
+                .extracting(request -> URLDecoder.decode(request.getBodyAsString(), UTF_8))
+                .containsExactly("theme=Zoë & 日本 €");
     }
 
 }

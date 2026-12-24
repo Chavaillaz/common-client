@@ -1,8 +1,8 @@
 package com.chavaillaz.client.common.okhttp;
 
 import static java.net.Proxy.Type.HTTP;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.Files.probeContentType;
-import static okhttp3.MultipartBody.FORM;
 
 import java.io.File;
 import java.io.IOException;
@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import lombok.SneakyThrows;
+import okhttp3.FormBody;
 import okhttp3.MediaType;
 import okhttp3.MultipartBody;
 import okhttp3.OkHttpClient;
@@ -71,11 +72,11 @@ public final class OkHttpUtils {
      * Creates the request body for form data using a map of key value representing the data to send.
      *
      * @param data The data to format and send as form data
-     * @return The corresponding request body
+     * @return The corresponding request body, URL-encoded in UTF-8
      */
     public static RequestBody formData(Map<Object, Object> data) {
-        MultipartBody.Builder form = new MultipartBody.Builder().setType(FORM);
-        data.forEach((key, value) -> form.addFormDataPart(key.toString(), value.toString()));
+        FormBody.Builder form = new FormBody.Builder(UTF_8);
+        data.forEach((key, value) -> form.add(key.toString(), value.toString()));
         return form.build();
     }
 
