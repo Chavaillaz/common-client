@@ -1,5 +1,6 @@
 package com.chavaillaz.client.common.apache;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.hc.core5.http.ContentType.MULTIPART_FORM_DATA;
 
 import java.io.ByteArrayInputStream;
@@ -54,10 +55,11 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      * @param builder    The request builder to use
      * @param url        The URL with possible parameters in it (using braces)
      * @param parameters The parameters value to replace in the URL (in the right order)
-     * @return The request builder having the URL and authentication set
+     * @return The request builder having the URL and authentication set, and encoding the entries of a form in UTF-8
      */
     protected SimpleRequestBuilder requestBuilder(SimpleRequestBuilder builder, String url, Object... parameters) {
         builder.setUri(url(url, parameters))
+                .setCharset(UTF_8)
                 .setHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
         getAuthentication().fillHeaders(builder::setHeader);
         return builder;

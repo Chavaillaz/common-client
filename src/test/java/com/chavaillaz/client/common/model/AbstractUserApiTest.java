@@ -19,6 +19,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
@@ -27,6 +28,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.ServerSocket;
+import java.net.URLEncoder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -81,9 +83,10 @@ public abstract class AbstractUserApiTest {
      * @return The pattern of the request
      */
     protected RequestPatternBuilder formRequest(String name, String value) {
+        // Encoded here, as WireMock would decode the form with the charset of the platform
         return postRequestedFor(urlEqualTo(URL_PREFERENCES))
                 .withHeader("Content-Type", containing("application/x-www-form-urlencoded"))
-                .withFormParam(name, equalTo(value));
+                .withRequestBody(equalTo(name + "=" + URLEncoder.encode(value, UTF_8)));
     }
 
     @BeforeEach
@@ -246,15 +249,15 @@ public abstract class AbstractUserApiTest {
     }
 
     @Test
-    @DisplayName("Sends the entries of a form")
+    @DisplayName("Sends the entries of a form, whatever their characters")
     void testUpdatePreferences(WireMockRuntimeInfo wiremock) throws IOException {
         stubFor(post(URL_PREFERENCES).willReturn(noContent()));
 
         try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
-            api.updatePreferences(Map.of("theme", "dark mode")).join();
+            api.updatePreferences(Map.of("theme", "Zoë & 日本 €")).join();
         }
 
-        verify(formRequest("theme", "dark mode"));
+        verify(formRequest("theme", "Zoë & 日本 €"));
     }
 
 }
