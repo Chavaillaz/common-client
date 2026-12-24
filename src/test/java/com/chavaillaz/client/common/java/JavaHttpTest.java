@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.InetSocketAddress;
+import java.net.http.HttpRequest;
+import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,6 +30,18 @@ class JavaHttpTest extends AbstractUserApiTest {
     @Override
     protected UserApi newUserApi(String baseUrl, Authentication authentication, @Nullable ProxyConfiguration proxy) {
         return new JavaHttpUserApi(defaultHttpClientBuilder(proxy).build(), baseUrl, authentication);
+    }
+
+    @Override
+    protected UserApi newUserApi(String baseUrl, Duration limit) {
+        return new JavaHttpUserApi(defaultHttpClientBuilder(null).build(), baseUrl, new AnonymousAuthentication()) {
+
+            @Override
+            protected HttpRequest.Builder requestBuilder(String url, Object... parameters) {
+                return super.requestBuilder(url, parameters).timeout(limit);
+            }
+
+        };
     }
 
     @Override
