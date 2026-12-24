@@ -74,7 +74,7 @@ public final class JavaHttpUtils {
 
             // If value is type of Path (file) append content type with file name and file binaries, otherwise simply append key=value
             if (entry.getValue() instanceof Path path) {
-                String mimeType = Files.probeContentType(path);
+                String mimeType = Utils.getContentType(path);
                 byteArrays.add(("\"" + entry.getKey()
                         + "\"; filename=\"" + path.getFileName()
                         + "\"\r\nContent-Type: " + mimeType + "\r\n\r\n").getBytes(charset));

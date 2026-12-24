@@ -1,6 +1,6 @@
 package com.chavaillaz.client.common.vertx;
 
-import static java.nio.file.Files.probeContentType;
+import static com.chavaillaz.client.common.utility.Utils.getContentType;
 
 import java.io.File;
 import java.util.Map;
@@ -51,7 +51,7 @@ public final class VertxUtils {
     public static MultipartForm multipartWithFiles(File... files) {
         MultipartForm form = MultipartForm.create();
         for (File file : files) {
-            form.binaryFileUpload("file", file.getName(), file.getAbsolutePath(), probeContentType(file.toPath()));
+            form.binaryFileUpload("file", file.getName(), file.getAbsolutePath(), getContentType(file.toPath()));
         }
         return form;
     }

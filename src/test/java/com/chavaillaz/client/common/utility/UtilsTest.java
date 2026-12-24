@@ -2,6 +2,7 @@ package com.chavaillaz.client.common.utility;
 
 import static com.chavaillaz.client.common.utility.Utils.encodeBase64;
 import static com.chavaillaz.client.common.utility.Utils.encodeQuery;
+import static com.chavaillaz.client.common.utility.Utils.getContentType;
 import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
 import static com.chavaillaz.client.common.utility.Utils.getProperty;
 import static com.chavaillaz.client.common.utility.Utils.logAsynchronousException;
@@ -13,6 +14,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -43,6 +45,13 @@ class UtilsTest {
         map.put("B", 2);
         map.put("C", 3);
         assertThat(encodeQuery(map)).isEqualTo("A=1&B=2&C=3");
+    }
+
+    @Test
+    @DisplayName("Gets the content type of a file, binary if it is unknown")
+    void testContentType() throws IOException {
+        assertThat(getContentType(Path.of("avatar.txt"))).isEqualTo("text/plain");
+        assertThat(getContentType(Path.of("avatar"))).isEqualTo("application/octet-stream");
     }
 
     @Test
