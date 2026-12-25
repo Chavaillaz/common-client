@@ -110,6 +110,9 @@ personal access token (classic) with the `read:packages` scope, which goes in th
       encoded
     - Read a response, when `sendAsync` does not do it for you, with the `read` method rather than `thenApply`: giving up
       the future of the latter would not abort the request
+    - Every client reads the files of `multipartWithFiles` while it sends them, rather than holding them in memory. The
+      `InputStream` of a response is read as it comes with Java HTTP and OkHttp, but holds the whole body in memory with
+      Apache HTTP and Vert.x
     - Closing one closes the HTTP client it was given, which then works for no other one either, except with Java HTTP,
       whose client needs no closing
 - Create a central client to manage and get other ones by extending
@@ -144,6 +147,8 @@ follows, which no compiler tells:
   cancelling the one of Java HTTP did. A request to be kept going needs the limit on a copy of its future (`copy()`).
 - **Apache HTTP no longer repeats a request answered with 429 or 503**, after a second or as long as the service asked
   for. An application relying on it has to repeat the request itself.
+- **Java HTTP and Apache HTTP read the files of an upload while it is sent**, as OkHttp and Vert.x already did. They
+  have to stay until its future ends.
 - **Closing an implementation closes its OkHttp client**, as it already did with Apache HTTP and Vert.x. One shared by
   several implementations, or with the rest of the application, stops working for all of them.
 - **Every client sends a form URL-encoded in UTF-8.** Apache HTTP encoded it in ISO-8859-1, and OkHttp sent it as

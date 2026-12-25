@@ -29,10 +29,12 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Flow.Subscription;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeoutException;
 
+import io.vertx.core.Vertx;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -263,6 +265,42 @@ class SilenceLimitTest {
 
             assertThat(timers.take()).succeedsWithin(PATIENCE);
             assertThatIsClosed(connection);
+        }
+    }
+
+    @Test
+    @DisplayName("Cancels the body of a request the application cancels, as the client does not over HTTP/2")
+    void testCancelOverHttp2() throws Exception {
+        CompletableFuture<@Nullable Void> asked = new CompletableFuture<>();
+        CompletableFuture<@Nullable Void> cancelled = new CompletableFuture<>();
+        BodyPublisher body = BodyPublishers.fromPublisher(subscriber -> subscriber.onSubscribe(new Subscription() {
+
+            @Override
+            public void request(long parts) {
+                asked.complete(null);
+            }
+
+            @Override
+            public void cancel() {
+                cancelled.complete(null);
+            }
+
+        }));
+        Vertx vertx = Vertx.vertx();
+        try {
+            int port = vertx.createHttpServer()
+                    .requestHandler(request -> request.response().end())
+                    .listen(0).toCompletionStage().toCompletableFuture().get().actualPort();
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port)).version(HTTP_2);
+            assertThat(client.send(request.build(), BodyHandlers.discarding()).version()).isEqualTo(HTTP_2);
+
+            CompletableFuture<HttpResponse<Void>> response = send(client, request.POST(body), BodyHandlers.discarding());
+            asked.join();
+            response.cancel(true);
+
+            assertThat(cancelled).succeedsWithin(PATIENCE);
+        } finally {
+            vertx.close();
         }
     }
 

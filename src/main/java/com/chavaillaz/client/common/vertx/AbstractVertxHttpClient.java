@@ -102,7 +102,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
     }
 
     /**
-     * Sends a request and returns an input stream.
+     * Sends a request and returns an input stream. The whole body is held in memory, however long it is.
      *
      * @param request The request
      * @param sender  The function sending the request, such as {@code HttpRequest::send}

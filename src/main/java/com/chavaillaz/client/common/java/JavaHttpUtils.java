@@ -9,7 +9,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest.BodyPublisher;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.nio.charset.Charset;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -59,37 +58,36 @@ public final class JavaHttpUtils {
     }
 
     /**
-     * Creates a body publisher for a multipart content.
+     * Creates a body publisher for a multipart content, which reads the files each time it is sent rather than holding
+     * them in memory. The request fails if a file is missing then, or shorter than it is now.
      *
      * @param data     The data to store in the request
      * @param boundary The boundary to separate them
      * @param charset  The charset to use
      * @return The corresponding body publisher, of the length of the content
-     * @throws IOException if an error occurs when reading files if given in the data parameter
+     * @throws IOException if the length of a file given in the data parameter cannot be read
      */
     public static BodyPublisher mimeMultipartData(List<Pair<Object, Object>> data, String boundary, Charset charset) throws IOException {
-        List<byte[]> byteArrays = new ArrayList<>();
+        MultipartPublisher publisher = new MultipartPublisher();
         byte[] separator = ("--" + boundary + "\r\nContent-Disposition: form-data; name=").getBytes(charset);
         for (Pair<Object, Object> entry : data) {
-            byteArrays.add(separator);
+            publisher.add(separator);
 
             // If value is type of Path (file) append content type with file name and file binaries, otherwise simply append key=value
             if (entry.getValue() instanceof Path path) {
                 String mimeType = Utils.getContentType(path);
-                byteArrays.add(("\"" + entry.getKey()
+                publisher.add(("\"" + entry.getKey()
                         + "\"; filename=\"" + path.getFileName()
                         + "\"\r\nContent-Type: " + mimeType + "\r\n\r\n").getBytes(charset));
-                byteArrays.add(Files.readAllBytes(path));
-                byteArrays.add("\r\n".getBytes(charset));
+                publisher.add(path);
+                publisher.add("\r\n".getBytes(charset));
             } else {
-                byteArrays.add(("\"" + entry.getKey() + "\"\r\n\r\n" + entry.getValue() + "\r\n").getBytes(charset));
+                publisher.add(("\"" + entry.getKey() + "\"\r\n\r\n" + entry.getValue() + "\r\n").getBytes(charset));
             }
         }
 
-        byteArrays.add(("--" + boundary + "--").getBytes(charset));
-        // The length lets the request declare it, rather than sending the body in chunks
-        long length = byteArrays.stream().mapToLong(bytes -> bytes.length).sum();
-        return BodyPublishers.fromPublisher(BodyPublishers.ofByteArrays(byteArrays), length);
+        publisher.add(("--" + boundary + "--").getBytes(charset));
+        return publisher;
     }
 
     /**

@@ -3,6 +3,8 @@ package com.chavaillaz.client.common.apache;
 import static org.apache.hc.core5.http.ContentType.DEFAULT_BINARY;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -76,7 +78,8 @@ public final class ApacheHttpUtils {
     }
 
     /**
-     * Creates a new multipart entity builder with the given files.
+     * Creates a new multipart entity builder with the given files. A client of this library reads them each time it sends
+     * the request, which fails if one is missing then, or shorter than when the request was made.
      *
      * @param files The list of files to include
      * @return The multipart entity builder
@@ -87,7 +90,18 @@ public final class ApacheHttpUtils {
                 .setContentType(DEFAULT_BINARY)
                 .setStrictMode();
         Stream.of(files)
-                .map(FileBody::new)
+                .map(file -> new FileBody(file) {
+
+                    @Override
+                    public void writeTo(OutputStream output) throws IOException {
+                        if (output instanceof MultipartContent content) {
+                            content.add(file.toPath());
+                        } else {
+                            super.writeTo(output);
+                        }
+                    }
+
+                })
                 .forEach(body -> builder.addPart("file", body));
         return builder;
     }
