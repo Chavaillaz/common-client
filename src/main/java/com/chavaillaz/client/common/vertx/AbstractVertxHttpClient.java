@@ -8,6 +8,7 @@ import static java.util.stream.Collectors.joining;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 
 import java.io.InputStream;
+import java.net.URI;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
@@ -49,13 +50,16 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
      * @param method     The HTTP method for the request to build
      * @param url        The URL with possible parameters in it (using braces)
      * @param parameters The parameters value to replace in the URL (in the right order)
-     * @return The request having the URL and authentication set
+     * @return The request having the URL set, and the authentication if the URL is {@link #isTrusted trusted}
      */
     protected HttpRequest<Buffer> requestBuilder(HttpMethod method, String url, Object... parameters) {
-        var request = client.requestAbs(method, url(url, parameters).toString())
+        URI uri = url(url, parameters);
+        var request = client.requestAbs(method, uri.toString())
                 .putHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
-        getAuthentication().fillHeaders(request::putHeader);
-        getCookieHeader(getAuthentication()).ifPresent(value -> request.putHeader(HEADER_COOKIE, value));
+        if (isTrusted(uri)) {
+            getAuthentication().fillHeaders(request::putHeader);
+            getCookieHeader(getAuthentication()).ifPresent(value -> request.putHeader(HEADER_COOKIE, value));
+        }
         return request;
     }
 

@@ -28,6 +28,11 @@ public class OkHttpUserApi extends AbstractOkHttpClient implements UserApi {
     }
 
     @Override
+    public CompletableFuture<User> getUserAt(String url) {
+        return sendAsync(requestBuilder(url).get(), User.class);
+    }
+
+    @Override
     public CompletableFuture<User> getGroupUser(String group, int startAt) {
         return sendAsync(requestBuilder(URL_GROUP_USER, group, startAt).get(), User.class);
     }

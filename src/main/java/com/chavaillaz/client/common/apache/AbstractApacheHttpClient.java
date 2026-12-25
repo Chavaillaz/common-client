@@ -1,13 +1,16 @@
 package com.chavaillaz.client.common.apache;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.apache.commons.lang3.StringUtils.substringBeforeLast;
 import static org.apache.hc.core5.http.ContentType.MULTIPART_FORM_DATA;
+import static org.apache.hc.core5.http.Method.CONNECT;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,13 +24,16 @@ import org.apache.hc.client5.http.async.methods.SimpleRequestBuilder;
 import org.apache.hc.client5.http.async.methods.SimpleRequestProducer;
 import org.apache.hc.client5.http.async.methods.SimpleResponseConsumer;
 import org.apache.hc.client5.http.cookie.BasicCookieStore;
+import org.apache.hc.client5.http.cookie.Cookie;
 import org.apache.hc.client5.http.cookie.CookieStore;
+import org.apache.hc.client5.http.cookie.SetCookie;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
 import org.apache.hc.client5.http.impl.async.CloseableHttpAsyncClient;
 import org.apache.hc.client5.http.impl.cookie.BasicClientCookie;
 import org.apache.hc.client5.http.protocol.HttpClientContext;
 import org.apache.hc.core5.http.ConnectionClosedException;
 import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.nio.AsyncRequestProducer;
 import org.apache.hc.core5.http.nio.support.BasicRequestProducer;
 import org.apache.hc.core5.http.protocol.HttpContext;
@@ -66,13 +72,17 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      * @param builder    The request builder to use
      * @param url        The URL with possible parameters in it (using braces)
      * @param parameters The parameters value to replace in the URL (in the right order)
-     * @return The request builder having the URL and authentication set, and encoding the entries of a form in UTF-8
+     * @return The request builder having the URL set, and the authentication if the URL is {@link #isTrusted trusted},
+     * and encoding the entries of a form in UTF-8
      */
     protected SimpleRequestBuilder requestBuilder(SimpleRequestBuilder builder, String url, Object... parameters) {
-        builder.setUri(url(url, parameters))
+        URI uri = url(url, parameters);
+        builder.setUri(uri)
                 .setCharset(UTF_8)
                 .setHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
-        getAuthentication().fillHeaders(builder::setHeader);
+        if (isTrusted(uri)) {
+            getAuthentication().fillHeaders(builder::setHeader);
+        }
         return builder;
     }
 
@@ -166,6 +176,18 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
     }
 
     /**
+     * Gives the URL of a request, without its path if {@link URI} refuses it: where the request goes is enough to know
+     * whether it has the credentials.
+     */
+    private static URI uri(HttpRequest request) {
+        try {
+            return request.getUri();
+        } catch (URISyntaxException e) {
+            return URI.create(substringBeforeLast(e.getInput(), request.getPath()));
+        }
+    }
+
+    /**
      * Sends a multipart request and returns a domain object. The files of
      * {@link ApacheHttpUtils#multipartWithFiles(File...)} are read while it is sent, any other part is held in memory.
      *
@@ -192,16 +214,17 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
     }
 
     /**
-     * Creates a local context for the query to be launched.
+     * Creates a local context for the query to be launched. It has the cookies of the authentication, which the client
+     * only finds there for a request to a URL that is {@link #isTrusted trusted}.
      * It names the authentication as its user, which keeps its connection for the query: over HTTP/2, the client shares
      * a connection between queries without user, and closes it for all of them once one fails.
      *
      * @return The corresponding context
      */
     protected HttpContext createContext() {
-        HttpClientContext localContext = HttpClientContext.create();
         BasicCookieStore cookieStore = new BasicCookieStore();
         getAuthentication().fillCookies((key, value) -> addCookie(cookieStore, key, value));
+        HttpClientContext localContext = new QueryContext(cookieStore.getCookies());
         localContext.setCookieStore(cookieStore);
         localContext.setUserToken(getAuthentication());
         return localContext;
@@ -232,6 +255,51 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
         client.close();
         // The client forgets the requests waiting for a connection, without telling them
         exchanges.forEach(exchange -> exchange.completeExceptionally(new ConnectionClosedException("Client closed")));
+    }
+
+    /**
+     * Context of a query, in which the client only finds the cookies of the authentication for a request trusted.
+     */
+    private final class QueryContext extends HttpClientContext {
+
+        private final List<Cookie> credentials;
+
+        private QueryContext(List<Cookie> credentials) {
+            this.credentials = credentials;
+        }
+
+        /**
+         * Called by the client with each request it is about to send, before it looks for its cookies.
+         */
+        @Override
+        public void setRequest(HttpRequest request) {
+            // The client tells of the same request twice, and of the one asking a proxy for a tunnel, without cookies
+            if (request != getRequest() && !CONNECT.isSame(request.getMethod())) {
+                fillCookies(request);
+            }
+            super.setRequest(request);
+        }
+
+        private void fillCookies(HttpRequest request) {
+            List<Cookie> cookies = getCookieStore().getCookies();
+            // None of them is in a store that an override of createContext() gives instead
+            if (cookies.removeAll(credentials)) {
+                BasicCookieStore store = new BasicCookieStore();
+                if (isTrusted(uri(request))) {
+                    credentials.forEach(cookie -> {
+                        // Another host than the one of the base URL may be trusted, and java.net.URI ignores my_service
+                        if (cookie instanceof SetCookie credential) {
+                            credential.setDomain(request.getAuthority().getHostName());
+                        }
+                        store.addCookie(cookie);
+                    });
+                }
+                // The ones received come last, to replace the ones of the authentication having their name
+                cookies.forEach(store::addCookie);
+                setCookieStore(store);
+            }
+        }
+
     }
 
 }

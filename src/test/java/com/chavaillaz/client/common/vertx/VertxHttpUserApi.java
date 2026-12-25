@@ -33,6 +33,11 @@ public class VertxHttpUserApi extends AbstractVertxHttpClient implements UserApi
     }
 
     @Override
+    public CompletableFuture<User> getUserAt(String url) {
+        return handleAsync(requestBuilder(GET, url), HttpRequest::send, User.class);
+    }
+
+    @Override
     public CompletableFuture<User> getGroupUser(String group, int startAt) {
         return handleAsync(requestBuilder(GET, URL_GROUP_USER, group, startAt), HttpRequest::send, User.class);
     }
