@@ -21,13 +21,17 @@ public abstract class AbstractClient<C, I> implements Client<I> {
     protected @Nullable ProxyConfiguration proxy;
 
     /**
-     * Creates a new abstract client.
+     * Creates a new abstract client, calling {@link #withAnonymousAuthentication()} for a client to start with the
+     * anonymous authentication it may have of its own. An override is therefore called before the constructor of its
+     * class: a field it sets must have no initializer, which would replace the value, and it cannot use the others.
      *
      * @param baseUrl The base URL of the endpoints
      */
+    @SuppressWarnings("this-escape")
     protected AbstractClient(String baseUrl) {
         this.baseUrl = baseUrl;
         this.authentication = new AnonymousAuthentication();
+        withAnonymousAuthentication();
     }
 
     /**

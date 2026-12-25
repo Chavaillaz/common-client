@@ -7,6 +7,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.chavaillaz.client.common.security.AnonymousAuthentication;
+import com.chavaillaz.client.common.security.Authentication;
 import com.chavaillaz.client.common.security.PasswordAuthentication;
 import com.chavaillaz.client.common.security.TokenAuthentication;
 import com.chavaillaz.client.common.utility.ProxyConfiguration;
@@ -22,6 +23,24 @@ class AbstractClientTest {
         assertThat(client.baseUrl).isEqualTo("http://localhost:8080");
         assertThat(client.authentication).isExactlyInstanceOf(AnonymousAuthentication.class);
         assertThat(client.proxy).isNull();
+    }
+
+    @Test
+    @DisplayName("Starts with the anonymous authentication a client has of its own")
+    void testOwnAnonymousAuthentication() {
+        Authentication own = new AnonymousAuthentication();
+
+        TestClient client = new TestClient() {
+
+            @Override
+            public TestClient withAnonymousAuthentication() {
+                this.authentication = own;
+                return this;
+            }
+
+        };
+
+        assertThat(client.authentication).isSameAs(own);
     }
 
     @Test
