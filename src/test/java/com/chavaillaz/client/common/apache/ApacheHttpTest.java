@@ -2,10 +2,14 @@ package com.chavaillaz.client.common.apache;
 
 import static com.chavaillaz.client.common.apache.ApacheHttpUtils.defaultHttpClientBuilder;
 import static com.chavaillaz.client.common.model.UserApi.URL_USER;
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.notFound;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.github.tomakehurst.wiremock.http.Fault.CONNECTION_RESET_BY_PEER;
+import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 import static java.util.concurrent.CompletableFuture.supplyAsync;
 import static org.apache.hc.core5.http2.H2Error.INTERNAL_ERROR;
 import static org.apache.hc.core5.http2.HttpVersionPolicy.FORCE_HTTP_2;
@@ -86,6 +90,21 @@ class ApacheHttpTest extends AbstractUserApiTest {
                     .withThrowableOfType(ExecutionException.class)
                     .withCauseInstanceOf(ResponseException.class)
                     .withMessageEndingWith("GET " + wiremock.getHttpBaseUrl() + "/user?name=chuck|norris");
+        }
+    }
+
+    @Test
+    @DisplayName("Sends a request again when its connection is reset")
+    void testResetConnection(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).inScenario("Reset").whenScenarioStateIs(STARTED).willSetStateTo("Repeat")
+                .willReturn(aResponse().withFault(CONNECTION_RESET_BY_PEER)));
+        stubFor(get(URL_USER).inScenario("Reset").whenScenarioStateIs("Repeat")
+                .willReturn(okJson("{\"username\": \"Repeated\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(api.getUser().join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Repeated");
         }
     }
 

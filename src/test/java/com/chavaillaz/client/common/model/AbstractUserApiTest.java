@@ -13,6 +13,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.findAll;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.noContent;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -227,6 +228,21 @@ public abstract class AbstractUserApiTest {
                     .havingCause()
                     .withMessage("Service responded with 404: Not Found for GET " + baseUrl + "/groups/R%26D/user?startAt=10");
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {429, 503})
+    @DisplayName("Sends a request once when the service refuses it for the moment")
+    void testRefusedRequest(int status, WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(aResponse().withStatus(status).withBody("\"Busy\"")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(api.getUser())
+                    .failsWithin(Duration.ofSeconds(30))
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(ResponseException.class);
+        }
+        verify(1, getRequestedFor(urlEqualTo(URL_USER)));
     }
 
     @Test

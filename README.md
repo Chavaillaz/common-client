@@ -142,6 +142,8 @@ follows, which no compiler tells:
   takes long, such as one reading a stream, needs an executor of its own.
 - **Giving up a future aborts its request**, whether by cancelling it or limiting its time with `orTimeout`. Only
   cancelling the one of Java HTTP did. A request to be kept going needs the limit on a copy of its future (`copy()`).
+- **Apache HTTP no longer repeats a request answered with 429 or 503**, after a second or as long as the service asked
+  for. An application relying on it has to repeat the request itself.
 - **Closing an implementation closes its OkHttp client**, as it already did with Apache HTTP and Vert.x. One shared by
   several implementations, or with the rest of the application, stops working for all of them.
 - **Every client sends a form URL-encoded in UTF-8.** Apache HTTP encoded it in ISO-8859-1, and OkHttp sent it as
