@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -28,9 +29,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublisher;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.net.http.HttpResponse.BodySubscribers;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Scanner;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -46,6 +49,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.model.AbstractUserApiTest;
+import com.chavaillaz.client.common.model.User;
 import com.chavaillaz.client.common.model.UserApi;
 import com.chavaillaz.client.common.security.AnonymousAuthentication;
 import com.chavaillaz.client.common.security.Authentication;
@@ -127,6 +131,99 @@ class JavaHttpTest extends AbstractUserApiTest {
                     .withThrowableOfType(ExecutionException.class)
                     .withCauseInstanceOf(RequestException.class)
                     .withStackTraceContaining("EOFException");
+        }
+    }
+
+    @Test
+    @DisplayName("Aborts the request under way when a future derived from its own is cancelled")
+    void testCancelledDerivedFuture() throws IOException {
+        try (ServerSocket service = new ServerSocket(0);
+             UserApi api = newUserApi("http://localhost:" + service.getLocalPort(), new AnonymousAuthentication(), null)) {
+            service.setSoTimeout(20_000);
+            CompletableFuture<?> derived = api.getUser().thenApply(User::toString);
+            try (Socket connection = service.accept()) {
+                derived.cancel(true);
+
+                assertThatClientCloses(connection);
+                assertThat(derived).isCancelled();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Closes the connection of a stream under way when a future derived from its own is cancelled")
+    void testCancelledDerivedFutureOfStream() throws IOException {
+        try (ServerSocket service = new ServerSocket(0);
+             UserApi api = newUserApi("http://localhost:" + service.getLocalPort(), new AnonymousAuthentication(), null)) {
+            service.setSoTimeout(20_000);
+            CompletableFuture<InputStream> avatar = api.getAvatar();
+            CompletableFuture<?> derived = avatar.thenCompose(stream -> new CompletableFuture<>());
+            try (Socket connection = service.accept()) {
+                connection.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npart".getBytes());
+                assertThat(avatar).succeedsWithin(Duration.ofSeconds(20));
+
+                derived.cancel(true);
+
+                assertThatClientCloses(connection);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Leaves the connection to the next request when the caller gives up a response already received")
+    void testCancelledWhileReading() throws IOException {
+        CompletableFuture<Void> received = new CompletableFuture<>();
+        CompletableFuture<String> read = new CompletableFuture<>();
+        try (ServerSocket service = new ServerSocket(0);
+             JavaHttpUserApi api = new JavaHttpUserApi(defaultHttpClientBuilder(null).build(),
+                     "http://localhost:" + service.getLocalPort(), new AnonymousAuthentication())) {
+            service.setSoTimeout(20_000);
+            CompletableFuture<?> response = api.sendAsyncBase(api.requestBuilder("/user"), info ->
+                    BodySubscribers.mapping(BodySubscribers.discarding(), body -> {
+                        received.complete(null);
+                        return read.join();
+                    }));
+            try (Socket connection = service.accept();
+                 Scanner requests = new Scanner(connection.getInputStream()).useDelimiter("\r\n\r\n")) {
+                connection.setSoTimeout(20_000);
+                requests.next();
+                connection.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".getBytes());
+                assertThat(received).succeedsWithin(Duration.ofSeconds(20));
+                CompletableFuture<User> user = api.getUser();
+                requests.next();
+
+                response.cancel(true);
+                connection.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".getBytes());
+
+                assertThat(user).succeedsWithin(Duration.ofSeconds(20));
+            }
+        } finally {
+            read.complete("");
+        }
+    }
+
+    @Test
+    @DisplayName("Leaves the connection to the next request when a future derived from the one of an ended request is cancelled")
+    void testCancelledDerivedFutureOfEndedRequest() throws IOException {
+        try (ServerSocket service = new ServerSocket(0);
+             UserApi api = newUserApi("http://localhost:" + service.getLocalPort(), new AnonymousAuthentication(), null)) {
+            service.setSoTimeout(20_000);
+            CompletableFuture<User> ended = api.getUser();
+            CompletableFuture<?> derived = ended.thenCompose(user -> new CompletableFuture<>());
+            try (Socket connection = service.accept();
+                 Scanner requests = new Scanner(connection.getInputStream()).useDelimiter("\r\n\r\n")) {
+                connection.setSoTimeout(20_000);
+                requests.next();
+                connection.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".getBytes());
+                assertThat(ended).succeedsWithin(Duration.ofSeconds(20));
+                CompletableFuture<User> user = api.getUser();
+                requests.next();
+
+                derived.cancel(true);
+                connection.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".getBytes());
+
+                assertThat(user).succeedsWithin(Duration.ofSeconds(20));
+            }
         }
     }
 

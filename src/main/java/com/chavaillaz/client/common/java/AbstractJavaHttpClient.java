@@ -18,6 +18,7 @@ import java.net.http.HttpResponse.BodySubscriber;
 import java.net.http.HttpResponse.BodySubscribers;
 import java.net.http.HttpResponse.ResponseInfo;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
@@ -155,8 +156,16 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
         if (request.version().isEmpty() && "http".equalsIgnoreCase(request.uri().getScheme())) {
             sent.version(HTTP_1_1);
         }
-        return receive(SilenceLimit.sendAsync(client, sent, bodyHandler),
-                request.method(), request.uri().toString(), this::checkResponse);
+        Exchange<HttpResponse<T>> exchange = new Exchange<>(new CompletableFuture<>());
+        SilenceLimit.sendAsync(client, sent, bodyHandler, exchange.givenUp).thenAccept(response -> {
+            if (!exchange.complete(response)) {
+                close(response);
+            }
+        }).exceptionally(failure -> {
+            exchange.completeExceptionally(failure);
+            return null;
+        });
+        return receive(exchange, request.method(), request.uri().toString(), this::checkResponse);
     }
 
     /**
@@ -186,6 +195,35 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
     @Override
     public void close() {
         // Java client does not need to be closed
+    }
+
+    /**
+     * Future response, or any future derived from it. As with the ones of the JDK, cancelling one of them aborts the
+     * request under way, but never one that has ended, whose connection may already serve another request.
+     */
+    private static final class Exchange<T> extends CompletableFuture<T> {
+
+        /** The reason for which the caller gives the request up, shared by all these futures */
+        private final CompletableFuture<Throwable> givenUp;
+
+        private Exchange(CompletableFuture<Throwable> givenUp) {
+            this.givenUp = givenUp;
+        }
+
+        @Override
+        public <U> CompletableFuture<U> newIncompleteFuture() {
+            return new Exchange<>(givenUp);
+        }
+
+        @Override
+        public boolean cancel(boolean mayInterruptIfRunning) {
+            boolean cancelled = super.cancel(mayInterruptIfRunning);
+            if (cancelled && mayInterruptIfRunning) {
+                givenUp.complete(new CancellationException());
+            }
+            return cancelled;
+        }
+
     }
 
 }

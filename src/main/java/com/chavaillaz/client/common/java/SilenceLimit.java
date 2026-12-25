@@ -5,6 +5,7 @@ import static java.util.concurrent.CompletableFuture.failedFuture;
 import static java.util.concurrent.CompletableFuture.runAsync;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 
+import java.lang.ref.WeakReference;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublisher;
@@ -29,6 +30,8 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The timeout of a request is no such limit: it includes the whole upload, which it cuts however steady it is, and ends
  * with the headers of the response or, from Java 26 on, includes the whole download as well.
+ * <p>
+ * A caller gives a request up in the same way, as only what counts its bytes knows whether the last one has come.
  */
 final class SilenceLimit {
 
@@ -54,11 +57,13 @@ final class SilenceLimit {
      * @param client  The client sending the request
      * @param builder The builder of the request
      * @param handler The handler of the response body
+     * @param givenUp The reason for which the caller gives the request up, once they do
      * @param <T>     The response body type
-     * @return The future response, whose cancellation is the one of the request
+     * @return The future response
      */
-    static <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpClient client, HttpRequest.Builder builder, BodyHandler<T> handler) {
-        return sendAsync(client, builder, handler, limit ->
+    static <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpClient client, HttpRequest.Builder builder, BodyHandler<T> handler,
+                                                            CompletableFuture<Throwable> givenUp) {
+        return sendAsync(client, builder, handler, givenUp, limit ->
                 new CompletableFuture<@Nullable Void>().orTimeout(MILLISECONDS.convert(limit), MILLISECONDS));
     }
 
@@ -66,6 +71,7 @@ final class SilenceLimit {
      * Sends a request in the same way, with timers failing once the duration they are created for has elapsed.
      */
     static <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpClient client, HttpRequest.Builder builder, BodyHandler<T> handler,
+                                                            CompletableFuture<Throwable> givenUp,
                                                             Function<Duration, CompletableFuture<@Nullable Void>> timers) {
         HttpRequest request = builder.build();
         Duration limit = request.timeout().orElse(DEFAULT_LIMIT);
@@ -85,10 +91,12 @@ final class SilenceLimit {
         });
 
         answer.start();
-        // An answer coming while the request is given up fails with the limit it missed
+        // An answer coming while the request is given up fails for the same reason
         CompletableFuture<HttpResponse<T>> response = client.sendAsync(watched.build(), info ->
                 new Download<>(handler.apply(info), answer.end() ? body : answer, new AtomicLong()));
         answer.reached.thenRun(() -> response.cancel(true));
+        answer.follow(givenUp);
+        body.follow(givenUp);
         return response
                 .whenComplete((answered, error) -> {
                     answer.end();
@@ -146,6 +154,34 @@ final class SilenceLimit {
             givenUp = true;
         }
         reached.complete(new HttpTimeoutException("No byte sent or received for " + limit));
+    }
+
+    /**
+     * Gives up once the caller does.
+     */
+    private void follow(CompletableFuture<Throwable> caller) {
+        // Weak, as the caller may keep the futures that hold this one: the response would stay in memory with them
+        WeakReference<SilenceLimit> reference = new WeakReference<>(this);
+        caller.thenAccept(reason -> {
+            SilenceLimit silence = reference.get();
+            if (silence != null) {
+                silence.abort(reason);
+            }
+        });
+    }
+
+    /**
+     * Gives up as if the limit was reached, unless the last byte has come. Cancelling the future of the client instead
+     * would close the connection in any case, although it may then already serve another request.
+     */
+    private void abort(Throwable reason) {
+        synchronized (this) {
+            if (ended) {
+                return;
+            }
+            givenUp = true;
+        }
+        reached.complete(reason);
     }
 
     /**
@@ -223,8 +259,8 @@ final class SilenceLimit {
                     subscription.cancel();
                 }
             });
-            silence.reached.thenAccept(timeout -> {
-                body.onError(timeout);
+            silence.reached.thenAccept(reason -> {
+                body.onError(reason);
                 subscription.cancel();
             });
         }
