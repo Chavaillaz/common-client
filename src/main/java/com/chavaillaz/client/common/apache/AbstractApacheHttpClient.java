@@ -168,6 +168,8 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
 
     /**
      * Creates a local context for the query to be launched.
+     * It names the authentication as its user, which keeps its connection for the query: over HTTP/2, the client shares
+     * a connection between queries without user, and closes it for all of them once one fails.
      *
      * @return The corresponding context
      */
@@ -176,6 +178,7 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
         BasicCookieStore cookieStore = new BasicCookieStore();
         getAuthentication().fillCookies((key, value) -> addCookie(cookieStore, key, value));
         localContext.setCookieStore(cookieStore);
+        localContext.setUserToken(getAuthentication());
         return localContext;
     }
 
