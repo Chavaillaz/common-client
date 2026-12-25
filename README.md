@@ -107,7 +107,8 @@ personal access token (classic) with the `read:packages` scope, which goes in th
       [AbstractVertxHttpClient](src/main/java/com/chavaillaz/client/common/vertx/AbstractVertxHttpClient.java)
     - Write the URL of a request with its parameters in braces, such as `/users/{0}`: each value is percent-encoded,
       whatever it holds, unless `{+0}` asks for it as it is, to give several segments of the path or a value already
-      encoded. One slash joins it to the base URL, whether one of them has it, both or none
+      encoded. One slash joins it to the base URL, whether one of them has it, both or none, and what either has
+      outside ASCII is encoded in UTF-8
     - Read a response, when `sendAsync` does not do it for you, with the `read` method rather than `thenApply`: giving up
       the future of the latter would not abort the request
     - Every client reads the files of `multipartWithFiles` while it sends them, rather than holding them in memory. The

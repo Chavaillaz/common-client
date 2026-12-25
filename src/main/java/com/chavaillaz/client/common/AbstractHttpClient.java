@@ -55,6 +55,9 @@ public abstract class AbstractHttpClient {
 
     private static final Pattern FULL_URL = Pattern.compile("^https?://", CASE_INSENSITIVE);
 
+    // A host is matched to be left as it is: the name of one outside ASCII is encoded in another way
+    private static final Pattern HOST_OR_NOT_ASCII = Pattern.compile("(^https?://[^/?#]*)|[^\\p{ASCII}]+", CASE_INSENSITIVE);
+
     // The number format changes nothing: a template used it to keep the grouping of the default locale out of a number
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\+?)(\\d+)(,number,#)?}");
 
@@ -86,6 +89,7 @@ public abstract class AbstractHttpClient {
      * a plus sign precedes its index (like {+0}): it is then taken as it is, to give several segments of the path or a
      * value already encoded.
      * One slash joins the base URL and a path, whether one of them has it, both or none.
+     * Text outside ASCII is encoded in UTF-8 wherever it is, but for the name of the host.
      * Note that by giving a full URL (starting with {@code http://} or {@code https://}) it will not add the base URL
      * to it.
      *
@@ -112,7 +116,10 @@ public abstract class AbstractHttpClient {
             // The encoding of a form, but for the space and the tilde
             return encode(value, UTF_8).replace("+", "%20").replace("%7E", "~");
         });
-        return URI.create(FULL_URL.matcher(url).find() ? path : join(this.baseUrl, path));
+        String fullUrl = FULL_URL.matcher(url).find() ? path : join(this.baseUrl, path);
+        return URI.create(HOST_OR_NOT_ASCII.matcher(fullUrl).replaceAll(text -> text.group(1) == null
+                ? encode(text.group(), UTF_8)
+                : quoteReplacement(text.group())));
     }
 
     private static String join(String baseUrl, String path) {
