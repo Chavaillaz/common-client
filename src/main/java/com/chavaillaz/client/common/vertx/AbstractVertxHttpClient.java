@@ -1,6 +1,10 @@
 package com.chavaillaz.client.common.vertx;
 
 import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
+import static io.vertx.core.http.HttpHeaders.CONTENT_LENGTH;
+import static io.vertx.core.http.HttpHeaders.TRANSFER_ENCODING;
+import static io.vertx.core.http.HttpMethod.GET;
+import static io.vertx.core.http.HttpMethod.HEAD;
 import static java.lang.Boolean.TRUE;
 import static java.net.URLEncoder.encode;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -9,8 +13,11 @@ import static org.apache.commons.lang3.StringUtils.EMPTY;
 
 import java.io.InputStream;
 import java.net.URI;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 import io.vertx.core.Future;
@@ -30,7 +37,13 @@ import com.chavaillaz.client.common.security.Authentication;
  */
 public abstract class AbstractVertxHttpClient extends AbstractHttpClient implements AutoCloseable {
 
+    // As many as Vert.x follows by default
+    private static final int MAX_REDIRECTS = 16;
+
     protected final WebClient client;
+
+    // The requests whose redirects this class follows, with how many times each is under way
+    private final Map<HttpRequest<Buffer>, Integer> followed = new ConcurrentHashMap<>();
 
     /**
      * Creates a new abstract client based on Vert.x HTTP client.
@@ -57,7 +70,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
         var request = client.requestAbs(method, uri.toString())
                 .putHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
         if (isTrusted(uri)) {
-            getAuthentication().fillHeaders(request::putHeader);
+            fillHeaders(request::putHeader);
             getCookieHeader(getAuthentication()).ifPresent(value -> request.putHeader(HEADER_COOKIE, value));
         }
         return request;
@@ -123,6 +136,9 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
     /**
      * Sends a request and returns the corresponding response buffer.
      * Vert.x cannot abort a request, which goes on when its caller gives up the future.
+     * This class follows the redirects of a request having credentials, as Vert.x does and up to 16 in a row: its sender
+     * gets the first one, and the limit or the handler its client has for them does not count. Vert.x itself follows
+     * the ones of any other request.
      *
      * @param request The request
      * @param sender  The function sending the request, such as {@code HttpRequest::send}
@@ -130,12 +146,86 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
      */
     protected CompletableFuture<HttpResponse<Buffer>> handleAsyncBase(HttpRequest<Buffer> request,
                                                                       Function<HttpRequest<Buffer>, Future<HttpResponse<Buffer>>> sender) {
+        boolean taken = takeRedirects(request);
         // Composed to fail as well with what is thrown when sending the request, such as by a closed client
         CompletableFuture<HttpResponse<Buffer>> exchange = Future.succeededFuture(request)
                 .compose(sender)
+                .onComplete(result -> {
+                    if (taken) {
+                        giveRedirectsBack(request);
+                    }
+                })
+                .compose(response -> follow(request, response, taken ? MAX_REDIRECTS : 0))
                 .toCompletionStage()
                 .toCompletableFuture();
         return receive(exchange, request.method().name(), url(request), response -> checkResponse(request, response));
+    }
+
+    /**
+     * Has this class follow the redirects of a request rather than Vert.x, if it has credentials: Vert.x gives a key in
+     * a header of its own to any other service, and {@code Authorization} as well before version 5.1.5, but loses the
+     * cookies even within the service.
+     * Vert.x looks whether it follows them once the response is there: until then, the request says that it does not.
+     *
+     * @return {@code true} if this class follows them, {@code false} if Vert.x does, or nobody
+     */
+    private boolean takeRedirects(HttpRequest<Buffer> request) {
+        return followed.compute(request, (key, times) -> {
+            if (times == null && !(request.followRedirects() && hasCredentials(request))) {
+                return null;
+            }
+            request.followRedirects(false);
+            return times == null ? 1 : times + 1;
+        }) != null;
+    }
+
+    private void giveRedirectsBack(HttpRequest<Buffer> request) {
+        followed.computeIfPresent(request, (key, times) -> {
+            if (times > 1) {
+                return times - 1;
+            }
+            request.followRedirects(true);
+            return null;
+        });
+    }
+
+    private boolean hasCredentials(HttpRequest<Buffer> request) {
+        return getCredentialHeaders().stream().anyMatch(request.headers()::contains);
+    }
+
+    /**
+     * Follows the redirects of a request as Vert.x does, except for the credentials.
+     */
+    private Future<HttpResponse<Buffer>> follow(HttpRequest<Buffer> request, HttpResponse<Buffer> response, int redirects) {
+        return (redirects > 0 ? redirect(request, response) : Optional.<HttpRequest<Buffer>>empty())
+                .map(next -> next.send().compose(answer -> follow(next, answer, redirects - 1)))
+                .orElseGet(() -> Future.succeededFuture(response));
+    }
+
+    private Optional<HttpRequest<Buffer>> redirect(HttpRequest<Buffer> request, HttpResponse<Buffer> response) {
+        int code = response.statusCode();
+        boolean reading = GET.equals(request.method()) || HEAD.equals(request.method());
+        if (code != 303 && !(reading && code / 100 == 3)) {
+            return Optional.empty();
+        }
+        // Of no other response, as java.net.URI refuses some URLs that Vert.x calls
+        URI from = URI.create(url(request));
+        return redirection(from, code, response.getHeader(HEADER_LOCATION)).map(to -> {
+            HttpRequest<Buffer> next = client.requestAbs(HEAD.equals(request.method()) ? HEAD : GET, to.toString())
+                    .followRedirects(false)
+                    .proxy(request.proxy())
+                    .connectTimeout(request.connectTimeout())
+                    .idleTimeout(request.idleTimeout())
+                    .timeout(request.timeout());
+            next.headers()
+                    .setAll(request.headers())
+                    .remove(CONTENT_LENGTH)
+                    .remove(TRANSFER_ENCODING);
+            if (!keepsCredentials(from, to)) {
+                getCredentialHeaders().forEach(next.headers()::remove);
+            }
+            return next;
+        });
     }
 
     /**

@@ -1,11 +1,13 @@
 package com.chavaillaz.client.common;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
+import static java.lang.String.CASE_INSENSITIVE_ORDER;
 import static java.net.URLEncoder.encode;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Locale.ROOT;
 import static java.util.regex.Matcher.quoteReplacement;
 import static java.util.regex.Pattern.CASE_INSENSITIVE;
+import static lombok.AccessLevel.PROTECTED;
 import static org.apache.commons.lang3.StringUtils.containsAny;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.lowerCase;
@@ -19,12 +21,20 @@ import static tools.jackson.databind.cfg.DateTimeFeature.WRITE_DATES_AS_TIMESTAM
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
@@ -51,6 +61,7 @@ import com.chavaillaz.client.common.security.Authentication;
 public abstract class AbstractHttpClient {
 
     public static final String HEADER_COOKIE = "Cookie";
+    public static final String HEADER_LOCATION = "Location";
     public static final String HEADER_SET_COOKIE = "Set-Cookie";
     public static final String HEADER_AUTHORIZATION = "Authorization";
     public static final String HEADER_CONTENT_TYPE = "Content-Type";
@@ -65,11 +76,19 @@ public abstract class AbstractHttpClient {
 
     private static final Pattern PORT = Pattern.compile(":\\d+$");
 
+    private static final Set<Integer> REDIRECTS = Set.of(301, 302, 303, 307, 308);
+
     // The number format changes nothing: a template used it to keep the grouping of the default locale out of a number
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\+?)(\\d+)(,number,#)?}");
 
     protected final Authentication authentication;
     protected final String baseUrl;
+
+    /**
+     * Names of the headers having credentials, which a request redirected to another service goes on without.
+     */
+    @Getter(PROTECTED)
+    private final Set<String> credentialHeaders = new ConcurrentSkipListSet<>(CASE_INSENSITIVE_ORDER);
 
     protected ObjectMapper objectMapper = JsonMapper.builder()
             .changeDefaultPropertyInclusion(inclusion -> inclusion
@@ -88,6 +107,8 @@ public abstract class AbstractHttpClient {
     protected AbstractHttpClient(String baseUrl, Authentication authentication) {
         this.baseUrl = baseUrl;
         this.authentication = authentication;
+        this.credentialHeaders.add(HEADER_AUTHORIZATION);
+        this.credentialHeaders.add(HEADER_COOKIE);
     }
 
     /**
@@ -151,6 +172,52 @@ public abstract class AbstractHttpClient {
         String service = origin(URI.create(this.baseUrl));
         return origin.equals(service)
                 || origin.startsWith("https:") && service.startsWith("http:") && host(origin).equals(host(service));
+    }
+
+    /**
+     * Tells whether a request keeps its credentials when it is redirected. By default, it does within the service, whose
+     * URLs are {@link #isTrusted trusted}, and one sent elsewhere does within its scheme, host and port.
+     *
+     * @param from The URL redirected
+     * @param to   The URL it is redirected to
+     * @return {@code true} if the request keeps its credentials, {@code false} if it goes on without them
+     */
+    protected boolean keepsCredentials(URI from, URI to) {
+        return isTrusted(from) ? isTrusted(to) : origin(from).equals(origin(to));
+    }
+
+    /**
+     * Fills the headers of a request with the ones of the authentication, and adds their names to
+     * {@code getCredentialHeaders()}.
+     *
+     * @param setHeader The function setting a header of the request
+     */
+    protected void fillHeaders(BiConsumer<String, String> setHeader) {
+        getAuthentication().fillHeaders((name, value) -> {
+            credentialHeaders.add(name);
+            setHeader.accept(name, value);
+        });
+    }
+
+    /**
+     * Gives the URL a response redirects to.
+     *
+     * @param url      The URL redirected
+     * @param code     The status code returned
+     * @param location The {@code Location} returned, a whole URL or one relative to the URL redirected
+     * @return The URL it is redirected to, or empty if the code is another one than 301, 302, 303, 307 and 308, or if
+     * the location is missing, not valid, or not one of HTTP
+     */
+    protected static Optional<URI> redirection(URI url, int code, @Nullable String location) {
+        try {
+            return Optional.ofNullable(location)
+                    .filter(text -> REDIRECTS.contains(code) && !text.isEmpty())
+                    // A query alone is for the whole path, where java.net.URI would leave out its last segment
+                    .map(text -> url.resolve(text.startsWith("?") ? url.getRawPath() + text : text))
+                    .filter(target -> FULL_URL.matcher(target.toString()).find());
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
     }
 
     private static String origin(URI url) {
@@ -361,6 +428,66 @@ public abstract class AbstractHttpClient {
         return failure instanceof ClientException || failure instanceof Error
                 ? failure
                 : new RequestException(method, url, failure);
+    }
+
+    /**
+     * The credentials in the headers of a request, for a client following the redirects itself: once one of them leads
+     * where the request does not {@link #keepsCredentials keep them}, it goes on without them up to its end.
+     */
+    protected final class SentCredentials {
+
+        // The values each header was sent with, and null for a request sent without it
+        private final Map<String, List<@Nullable String>> headers = new HashMap<>();
+        private URI url;
+        private boolean kept = true;
+
+        /**
+         * Takes note of the credentials of a request.
+         *
+         * @param url    The URL of the request
+         * @param header The function giving the value of one of its headers, {@code null} if the request does not have it
+         */
+        public SentCredentials(URI url, UnaryOperator<@Nullable String> header) {
+            this.url = url;
+            for (String name : credentialHeaders) {
+                String value = header.apply(name);
+                if (value != null) {
+                    headers.put(name, new ArrayList<>(List.of(value)));
+                }
+            }
+        }
+
+        /**
+         * Corrects the credentials of a request about to be sent: it gets back the ones the client took from it, if the
+         * request before had them or, once it goes elsewhere, loses the ones the service has got. Any other one stays,
+         * as the client has it for where the request goes.
+         *
+         * @param next   The URL of the request about to be sent, the same as before if the client repeats it, or
+         *               {@code null} if the client took none of them from it, as it only does once redirected
+         * @param header The function giving the value of one of its headers, {@code null} if the request does not have it
+         * @param set    The function setting one of its headers
+         * @param remove The function removing one of its headers
+         * @return {@code true} if the request keeps the credentials, {@code false} if it goes without them
+         */
+        public boolean follow(@Nullable URI next, UnaryOperator<@Nullable String> header, BiConsumer<String, String> set, Consumer<String> remove) {
+            if (next != null) {
+                kept = kept && keepsCredentials(url, next);
+                url = next;
+            }
+            headers.forEach((name, values) -> {
+                String current = header.apply(name);
+                String before = values.get(values.size() - 1);
+                if (!kept && values.contains(current)) {
+                    remove.accept(name);
+                } else if (kept && next != null && current == null && before != null) {
+                    set.accept(name, before);
+                } else if (kept) {
+                    values.add(current);
+                }
+            });
+            return kept;
+        }
+
     }
 
 }

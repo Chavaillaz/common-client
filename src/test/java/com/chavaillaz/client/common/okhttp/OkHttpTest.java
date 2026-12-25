@@ -2,15 +2,23 @@ package com.chavaillaz.client.common.okhttp;
 
 import static com.chavaillaz.client.common.model.UserApi.URL_USER;
 import static com.chavaillaz.client.common.okhttp.OkHttpUtils.defaultHttpClientBuilder;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.notFound;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.temporaryRedirect;
+import static com.github.tomakehurst.wiremock.client.WireMock.unauthorized;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -20,6 +28,9 @@ import java.util.concurrent.Executors;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.sun.net.httpserver.HttpServer;
+import okhttp3.Cookie;
+import okhttp3.CookieJar;
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -63,6 +74,93 @@ class OkHttpTest extends AbstractUserApiTest {
                 .failsWithin(Duration.ofSeconds(30))
                 .withThrowableOfType(ExecutionException.class)
                 .withCauseInstanceOf(RequestException.class);
+    }
+
+    @Test
+    @DisplayName("Keeps the credentials at the host an interceptor of the application chooses")
+    void testRedirectOfChosenHost(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(temporaryRedirect("/users/1")));
+        stubFor(get("/users/1").willReturn(okJson("{}")));
+        OkHttpClient client = defaultHttpClientBuilder(null)
+                .addInterceptor(chain -> chain.proceed(chain.request().newBuilder()
+                        .url(chain.request().url().newBuilder().host("localhost").port(wiremock.getHttpPort()).build())
+                        .build()))
+                .build();
+
+        try (UserApi api = new OkHttpUserApi(client, "http://users.invalid", CREDENTIALS)) {
+            assertThat(api.getUser()).succeedsWithin(Duration.ofSeconds(30));
+        }
+
+        verify(getRequestedFor(urlEqualTo("/users/1")).withHeader("X-Api-Key", equalTo("key")));
+    }
+
+    @Test
+    @DisplayName("Sends the cookies the application has for another service there")
+    void testRedirectWithCookieOfAnotherService(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(temporaryRedirect(otherService.baseUrl() + URL_USER)));
+        otherService.stubFor(get(URL_USER).willReturn(okJson("{}")));
+        OkHttpClient client = defaultHttpClientBuilder(null)
+                .cookieJar(new CookieJar() {
+
+                    @Override
+                    public void saveFromResponse(HttpUrl url, List<Cookie> cookies) {
+                        // The services give none
+                    }
+
+                    @Override
+                    public List<Cookie> loadForRequest(HttpUrl url) {
+                        return url.port() == otherService.getPort()
+                                ? List.of(new Cookie.Builder().domain("localhost").name("theme").value("dark").build())
+                                : List.of();
+                    }
+
+                })
+                .build();
+
+        try (UserApi api = new OkHttpUserApi(client, wiremock.getHttpBaseUrl(), CREDENTIALS)) {
+            assertThat(api.getUser()).succeedsWithin(Duration.ofSeconds(30));
+        }
+
+        verify(getRequestedFor(urlEqualTo(URL_USER)).withHeader("Cookie", equalTo("session=abc")));
+        otherService.verify(getRequestedFor(urlEqualTo(URL_USER)).withHeader("Cookie", equalTo("theme=dark")));
+    }
+
+    @Test
+    @DisplayName("Loses the credentials the application renewed as well")
+    void testRedirectWithRenewedCredentials(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(unauthorized()));
+        stubFor(get(URL_USER).withHeader("X-Api-Key", equalTo("renewed"))
+                .willReturn(temporaryRedirect(otherService.baseUrl() + URL_USER)));
+        otherService.stubFor(get(URL_USER).willReturn(okJson("{}")));
+        OkHttpClient client = defaultHttpClientBuilder(null)
+                .authenticator((route, response) -> response.request().newBuilder().header("X-Api-Key", "renewed").build())
+                .build();
+
+        try (UserApi api = new OkHttpUserApi(client, wiremock.getHttpBaseUrl(), CREDENTIALS)) {
+            assertThat(api.getUser()).succeedsWithin(Duration.ofSeconds(30));
+        }
+
+        otherService.verify(getRequestedFor(urlEqualTo(URL_USER)).withoutHeader("X-Api-Key"));
+    }
+
+    @Test
+    @DisplayName("Sends each request as the network interceptors of the application leave it")
+    void testInterceptedRequest(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(temporaryRedirect("/users/1")));
+        stubFor(get("/users/1").willReturn(okJson("{}")));
+        OkHttpClient client = defaultHttpClientBuilder(null)
+                .addNetworkInterceptor(chain -> chain.proceed(chain.request().newBuilder().removeHeader("X-Api-Key").build()))
+                .build();
+
+        try (UserApi api = new OkHttpUserApi(client, wiremock.getHttpBaseUrl(), CREDENTIALS)) {
+            assertThat(api.getUser()).succeedsWithin(Duration.ofSeconds(30));
+        }
+
+        for (String url : List.of(URL_USER, "/users/1")) {
+            verify(getRequestedFor(urlEqualTo(url))
+                    .withHeader("Authorization", equalTo("Bearer token"))
+                    .withoutHeader("X-Api-Key"));
+        }
     }
 
     @Test

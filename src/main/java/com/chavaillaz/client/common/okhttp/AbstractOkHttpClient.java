@@ -35,15 +35,45 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
     protected final OkHttpClient client;
 
     /**
-     * Creates a new abstract client based on OkHttp client.
+     * Creates a new abstract client based on OkHttp client. It uses one built from it, sharing its connections and its
+     * threads, which leaves the credentials out of a redirect to another service.
      *
      * @param client         The OkHttp client to use
      * @param baseUrl        The base URL of service API
      * @param authentication The authentication information
      */
+    @SuppressWarnings("this-escape")
     protected AbstractOkHttpClient(OkHttpClient client, String baseUrl, Authentication authentication) {
         super(baseUrl, authentication);
-        this.client = client;
+        OkHttpClient.Builder builder = client.newBuilder()
+                // Added last, to see the URL and the headers the interceptors of the application chose
+                .addInterceptor(chain -> chain.proceed(withCredentials(chain.request())));
+        // Put first, for the interceptors of the application to have the last word
+        builder.networkInterceptors().add(0, chain -> chain.proceed(redirected(chain.request())));
+        this.client = builder.build();
+    }
+
+    private Request withCredentials(Request request) {
+        SentCredentials credentials = new SentCredentials(uri(request), request::header);
+        return request.newBuilder().tag(SentCredentials.class, credentials).build();
+    }
+
+    private Request redirected(Request request) {
+        SentCredentials credentials = request.tag(SentCredentials.class);
+        if (credentials == null) {
+            // An authenticator of the application wrote the request anew
+            return request;
+        }
+        Request.Builder builder = request.newBuilder();
+        credentials.follow(uri(request), request::header, builder::header, builder::removeHeader);
+        return builder.build();
+    }
+
+    /**
+     * Gives the URL of a request without its fragment, which stays here and in which java.net.URI refuses some spaces.
+     */
+    private static URI uri(Request request) {
+        return request.url().newBuilder().fragment(null).build().uri();
     }
 
     /**
@@ -59,7 +89,7 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
                 .url(uri.toString())
                 .header(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
         if (isTrusted(uri)) {
-            getAuthentication().fillHeaders(requestBuilder::header);
+            fillHeaders(requestBuilder::header);
             getCookieHeader(getAuthentication()).ifPresent(value -> requestBuilder.header(HEADER_COOKIE, value));
         }
         return requestBuilder;

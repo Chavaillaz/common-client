@@ -31,7 +31,9 @@ import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
 import org.apache.hc.client5.http.impl.async.CloseableHttpAsyncClient;
 import org.apache.hc.client5.http.impl.cookie.BasicClientCookie;
 import org.apache.hc.client5.http.protocol.HttpClientContext;
+import org.apache.hc.client5.http.protocol.RedirectLocations;
 import org.apache.hc.core5.http.ConnectionClosedException;
+import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.nio.AsyncRequestProducer;
@@ -81,7 +83,7 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
                 .setCharset(UTF_8)
                 .setHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
         if (isTrusted(uri)) {
-            getAuthentication().fillHeaders(builder::setHeader);
+            fillHeaders(builder::setHeader);
         }
         return builder;
     }
@@ -138,6 +140,10 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
     private CompletableFuture<SimpleHttpResponse> execute(SimpleHttpRequest request, AsyncRequestProducer producer,
                                                           CompletableFuture<SimpleHttpResponse> exchange) {
         HttpContext context = createContext();
+        if (context instanceof QueryContext query) {
+            // The client may tell of another request first: one changed by an interceptor, or redirected by a proxy
+            query.credentials = credentials(request);
+        }
         exchanges.add(exchange);
         Future<SimpleHttpResponse> call = client.execute(producer, SimpleResponseConsumer.create(), context,
                 new CompletableFutureCallback(request, exchange));
@@ -163,6 +169,11 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
         return response;
     }
 
+    private static @Nullable String getHeader(HttpRequest request, String name) {
+        Header header = request.getFirstHeader(name);
+        return header != null ? header.getValue() : null;
+    }
+
     /**
      * Gives the whole URL of a request, whose {@code getRequestUri()} is the path alone.
      */
@@ -185,6 +196,10 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
         } catch (URISyntaxException e) {
             return URI.create(substringBeforeLast(e.getInput(), request.getPath()));
         }
+    }
+
+    private SentCredentials credentials(HttpRequest request) {
+        return new SentCredentials(uri(request), name -> getHeader(request, name));
     }
 
     /**
@@ -214,10 +229,11 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
     }
 
     /**
-     * Creates a local context for the query to be launched. It has the cookies of the authentication, which the client
-     * only finds there for a request to a URL that is {@link #isTrusted trusted}.
+     * Creates a local context for the query to be launched, and for no other one. It has the cookies of the
+     * authentication, which the client only finds there for a request to a URL that is {@link #isTrusted trusted}.
      * It names the authentication as its user, which keeps its connection for the query: over HTTP/2, the client shares
      * a connection between queries without user, and closes it for all of them once one fails.
+     * An override starts from this context: with another one, a redirect to another service keeps the credentials.
      *
      * @return The corresponding context
      */
@@ -258,35 +274,57 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
     }
 
     /**
-     * Context of a query, in which the client only finds the cookies of the authentication for a request trusted.
+     * Context of a query, whose credentials only go to the service: the client finds the cookies of the authentication
+     * there for a request that is trusted, and its redirects are without the credentials once one of them leaves it.
      */
-    private final class QueryContext extends HttpClientContext {
+    final class QueryContext extends HttpClientContext {
 
-        private final List<Cookie> credentials;
+        private final List<Cookie> cookies;
+        private @Nullable SentCredentials credentials;
 
-        private QueryContext(List<Cookie> credentials) {
-            this.credentials = credentials;
+        private QueryContext(List<Cookie> cookies) {
+            this.cookies = cookies;
         }
 
         /**
-         * Called by the client with each request it is about to send, before it looks for its cookies.
+         * Called by the client, from version 5.4 on, with each request it is about to send, before it looks for its
+         * cookies, and once more before the headers go.
          */
         @Override
         public void setRequest(HttpRequest request) {
-            // The client tells of the same request twice, and of the one asking a proxy for a tunnel, without cookies
-            if (request != getRequest() && !CONNECT.isSame(request.getMethod())) {
-                fillCookies(request);
+            // The one asking a proxy for a tunnel goes to that proxy, not to the service
+            if (!CONNECT.isSame(request.getMethod())) {
+                if (credentials == null) {
+                    // The request of an implementation using the client itself
+                    credentials = credentials(request);
+                }
+                // The second time, it is as the interceptors of the application leave it
+                boolean first = request != getRequest();
+                boolean kept = credentials.follow(first ? redirect() : null, name -> getHeader(request, name), request::setHeader, request::removeHeaders);
+                if (first) {
+                    fillCookies(request, kept && isTrusted(uri(request)));
+                }
             }
             super.setRequest(request);
         }
 
-        private void fillCookies(HttpRequest request) {
-            List<Cookie> cookies = getCookieStore().getCookies();
-            // None of them is in a store that an override of createContext() gives instead
-            if (cookies.removeAll(credentials)) {
+        /**
+         * Gives the URL the client was last redirected to, or {@code null} if it was not. It is not the one of the
+         * request, in which an interceptor of the application may name another host.
+         */
+        private @Nullable URI redirect() {
+            RedirectLocations locations = getRedirectLocations();
+            return locations != null && locations.size() > 0 ? locations.get(locations.size() - 1) : null;
+        }
+
+        private void fillCookies(HttpRequest request, boolean trusted) {
+            List<Cookie> received = getCookieStore().getCookies();
+            // The ones the service replaced since are no longer there, nor are they in a store given by an override of createContext()
+            cookies.retainAll(received);
+            if (received.removeAll(cookies)) {
                 BasicCookieStore store = new BasicCookieStore();
-                if (isTrusted(uri(request))) {
-                    credentials.forEach(cookie -> {
+                if (trusted) {
+                    cookies.forEach(cookie -> {
                         // Another host than the one of the base URL may be trusted, and java.net.URI ignores my_service
                         if (cookie instanceof SetCookie credential) {
                             credential.setDomain(request.getAuthority().getHostName());
@@ -294,8 +332,7 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
                         store.addCookie(cookie);
                     });
                 }
-                // The ones received come last, to replace the ones of the authentication having their name
-                cookies.forEach(store::addCookie);
+                received.forEach(store::addCookie);
                 setCookieStore(store);
             }
         }
