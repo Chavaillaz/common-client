@@ -400,7 +400,7 @@ public abstract class AbstractHttpClient {
         read.whenComplete((value, failure) -> {
             if (failure != null) {
                 response.thenAccept(AbstractHttpClient::close);
-                // The JDK client aborts the request before it cancels the result, which may end here in between
+                // With Java HTTP, cancelling a future derived from the result ends the response, then the result here
                 result.completeExceptionally(failure.getCause() instanceof CancellationException cancellation ? cancellation : failures.apply(failure));
             } else if (!result.complete(value)) {
                 close(value);
@@ -409,7 +409,12 @@ public abstract class AbstractHttpClient {
         return result;
     }
 
-    private static void close(@Nullable Object response) {
+    /**
+     * Closes a response nobody reads, as its body may keep a connection open.
+     *
+     * @param response The response, which may be {@code null}
+     */
+    protected static void close(@Nullable Object response) {
         // The response of the JDK client is not closeable itself
         Object content = response instanceof HttpResponse<?> answer ? answer.body() : response;
         if (content instanceof AutoCloseable closeable) {
