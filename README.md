@@ -130,6 +130,8 @@ personal access token (classic) with the `read:packages` scope, which goes in th
   [AbstractClient](src/main/java/com/chavaillaz/client/common/AbstractClient.java)
     - Use [LazyCachedObject](src/main/java/com/chavaillaz/client/common/utility/LazyCachedObject.java) to simplify
       the cache management of your clients
+    - An application gives it the URL of its proxy, if any, such as `http://proxy.mycompany.com:3128`. A user name in it
+      is not supported, and only Apache HTTP encrypts the connection to a proxy whose URL starts with `https://`
 
 ### Coming from version 2
 
@@ -148,6 +150,8 @@ follows, which no compiler tells:
   `followsRedirects`.
 - **A redirect nobody followed is a failure**, except a 302 or a 303 for a `Void`. The result was `null`, or the page of
   the redirect.
+- **The URL of a proxy is refused if it is not understood**, or has a user name, with an `IllegalArgumentException`. It
+  meant no proxy at all, even for `proxy.mycompany.com:3128` or `http://proxy.mycompany.com`, which work now.
 - **A request fails once the service is silent for 30 seconds**, as it already did with OkHttp. A slower service needs a
   longer limit:
     - With Java HTTP, the `timeout` of a request, or of all of them in an override of `requestBuilder`; the JDK also

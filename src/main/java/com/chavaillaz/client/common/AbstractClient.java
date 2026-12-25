@@ -59,7 +59,7 @@ public abstract class AbstractClient<C, I> implements Client<I> {
     }
 
     @Override
-    public I withProxy(String url) {
+    public I withProxy(@Nullable String url) {
         this.proxy = ProxyConfiguration.from(url);
         return self();
     }
