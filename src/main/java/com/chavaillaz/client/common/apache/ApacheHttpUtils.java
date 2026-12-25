@@ -1,5 +1,6 @@
 package com.chavaillaz.client.common.apache;
 
+import static org.apache.hc.client5.http.entity.mime.HttpMultipartMode.EXTENDED;
 import static org.apache.hc.core5.http.ContentType.DEFAULT_BINARY;
 
 import java.io.File;
@@ -88,7 +89,8 @@ public final class ApacheHttpUtils {
     public static MultipartEntityBuilder multipartWithFiles(File... files) {
         MultipartEntityBuilder builder = MultipartEntityBuilder.create()
                 .setContentType(DEFAULT_BINARY)
-                .setStrictMode();
+                // With this type, the mode writes the headers of the parts in UTF-8, among them the names of the files
+                .setMode(EXTENDED);
         Stream.of(files)
                 .map(file -> new FileBody(file) {
 

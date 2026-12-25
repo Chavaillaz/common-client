@@ -41,6 +41,7 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.URLDecoder;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -400,6 +401,23 @@ public abstract class AbstractUserApiTest {
                 .withAnyRequestBodyPart(aMultipart()
                         .withName("file")
                         .withBody(equalTo("Avatar"))));
+    }
+
+    @Test
+    @DisplayName("Sends the name of a file in UTF-8")
+    void testUploadNameOutsideAscii(WireMockRuntimeInfo wiremock, @TempDir Path directory) throws IOException {
+        String name = "Zoë 日本.txt";
+        assumeTrue(Charset.forName(System.getProperty("native.encoding")).newEncoder().canEncode(name),
+                "The system cannot have a file of this name");
+        stubFor(post(URL_AVATAR).willReturn(noContent()));
+        File avatar = Files.writeString(directory.resolve(name), "Avatar").toFile();
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            api.uploadAvatar(avatar).join();
+        }
+
+        verify(postRequestedFor(urlEqualTo(URL_AVATAR))
+                .withRequestBody(containing("filename=\"" + name + "\"")));
     }
 
     @Test
