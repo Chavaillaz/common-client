@@ -19,6 +19,7 @@ import tools.jackson.databind.JavaType;
  * It completes with the response whatever its code, and exceptionally if there is none (e.g. connection failure, timeout).
  * The body is received before for an error, and for a request tagged with the {@link JavaType} it is read as.
  */
+@SuppressWarnings("exports")
 @Slf4j
 public class CompletableFutureCallback implements Callback {
 

@@ -18,6 +18,7 @@ import com.chavaillaz.client.common.utility.ProxyConfiguration;
 /**
  * Utilities for Vert.x Client.
  */
+@SuppressWarnings("exports")
 public final class VertxUtils {
 
     private VertxUtils() {

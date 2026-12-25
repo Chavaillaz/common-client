@@ -37,6 +37,7 @@ import com.chavaillaz.client.common.utility.ProxyConfiguration;
 /**
  * Utilities for Apache HTTP Client.
  */
+@SuppressWarnings("exports")
 public final class ApacheHttpUtils {
 
     private ApacheHttpUtils() {
