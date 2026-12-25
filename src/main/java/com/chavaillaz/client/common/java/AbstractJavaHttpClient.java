@@ -59,7 +59,7 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
                 .uri(uri)
                 .header(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
         if (isTrusted(uri)) {
-            getAuthentication().fillHeaders(builder::setHeader);
+            fillHeaders(builder::setHeader);
             getCookieHeader(getAuthentication()).ifPresent(value -> builder.setHeader(HEADER_COOKIE, value));
         }
         return builder;

@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
@@ -158,6 +159,28 @@ class AbstractHttpClientTest {
     @DisplayName("Trusts no URL of another scheme, host or port")
     void testUntrustedUrl(String baseUrl, URI url) {
         assertThat(newClient(baseUrl).isTrusted(url)).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://service/users/1?all=true, 301, /people/1, http://service/people/1",
+            "http://service/users/1?all=true, 302, 2, http://service/users/2",
+            "http://service/users/1?all=true, 303, ?page=2, http://service/users/1?page=2",
+            "http://service/users/1, 307, //other/users, http://other/users",
+            "http://service/users/1, 308, HTTPS://other/users?path=%2F, HTTPS://other/users?path=%2F",
+            "http://my_service:8080/users, 302, /people, http://my_service:8080/people",
+            "http://service, 302, users, http://service/users"
+    })
+    @DisplayName("Finds the address of a redirect, whole or relative to the URL redirected")
+    void testRedirection(URI url, int code, String location, URI expected) {
+        assertThat(AbstractHttpClient.redirection(url, code, location)).contains(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"302,", "302, ''", "302, mailto:chuck@service", "302, ftp://service/users", "302, http://[service", "302, /all users", "300, /users", "304, /users"})
+    @DisplayName("Finds no address in a response that redirects to none, or to none of HTTP")
+    void testNoRedirection(int code, @Nullable String location) {
+        assertThat(AbstractHttpClient.redirection(URI.create("http://service/users/1"), code, location)).isEmpty();
     }
 
     @ParameterizedTest(name = "{0}")

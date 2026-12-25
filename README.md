@@ -112,6 +112,9 @@ personal access token (classic) with the `read:packages` scope, which goes in th
     - A request to a whole URL, such as one the service gave, only has the headers and the cookies of the authentication
       if it goes to the service: the scheme, the host and the port of the base URL, or its host over HTTPS where the
       base URL has HTTP. Override the `isTrusted` method for a service having another address as well
+    - A redirect within the service keeps the credentials, and one to any other service goes on without them, up to its
+      end. Those are `Authorization`, `Cookie` and the headers the authentication fills: add to `getCredentialHeaders()`
+      the name of any other one a request has
     - Read a response, when `sendAsync` does not do it for you, with the `read` method rather than `thenApply`: giving up
       the future of the latter would not abort the request
     - Every client reads the files of `multipartWithFiles` while it sends them, rather than holding them in memory. The
@@ -134,8 +137,9 @@ follows, which no compiler tells:
   once, no longer doubled.
 - **One slash joins the base URL and a path**, even when both have it, or none. A path which completed the last segment
   of the base URL, such as `2/users` after `https://host/api/v`, has to give the whole segment.
-- **The credentials only go to the service**, no longer to whatever host a whole URL names. A service writing its URLs
-  with another address than the base URL needs an override of `isTrusted`.
+- **The credentials only go to the service**, no longer to whatever host a whole URL names, or a redirect. A service
+  writing its URLs with another address than the base URL needs an override of `isTrusted`. With Vert.x, the limit and
+  the handler an application gives its client for redirects do not count for a request having credentials.
 - **A request fails once the service is silent for 30 seconds**, as it already did with OkHttp. A slower service needs a
   longer limit:
     - With Java HTTP, the `timeout` of a request, or of all of them in an override of `requestBuilder`; the JDK also

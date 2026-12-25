@@ -19,9 +19,11 @@ import org.apache.hc.client5.http.entity.mime.FileBody;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
 import org.apache.hc.client5.http.impl.ChainElement;
 import org.apache.hc.client5.http.impl.DefaultHttpRequestRetryStrategy;
+import org.apache.hc.client5.http.impl.DefaultRedirectStrategy;
 import org.apache.hc.client5.http.impl.async.HttpAsyncClientBuilder;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
 import org.apache.hc.core5.http.HttpHost;
+import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.HttpResponse;
 import org.apache.hc.core5.http.NameValuePair;
 import org.apache.hc.core5.http.message.BasicNameValuePair;
@@ -68,6 +70,16 @@ public final class ApacheHttpUtils {
                         .setSoTimeout(Timeout.ofSeconds(30))
                         .build())
                 .addExecInterceptorBefore(ChainElement.PROTOCOL.name(), "cancellation", RequestCancellation::execute)
+                .setRedirectStrategy(new DefaultRedirectStrategy() {
+
+                    @Override
+                    public boolean isRedirectAllowed(HttpHost current, HttpHost next, HttpRequest redirect, HttpContext context) {
+                        // To another service, it goes on without the credentials for which the default strategy refuses
+                        return context instanceof AbstractApacheHttpClient.QueryContext
+                                || super.isRedirectAllowed(current, next, redirect, context);
+                    }
+
+                })
                 .setRetryStrategy(new DefaultHttpRequestRetryStrategy() {
 
                     @Override

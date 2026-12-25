@@ -71,6 +71,11 @@ class JavaHttpTest extends AbstractUserApiTest {
         };
     }
 
+    @Override
+    protected boolean followsRedirects() {
+        return false;
+    }
+
     @Test
     @DisplayName("Offers HTTP/2 without TLS only when the request asks for it")
     void testVersionWithoutTls(WireMockRuntimeInfo wiremock) {

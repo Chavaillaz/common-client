@@ -4,6 +4,7 @@ import static com.chavaillaz.client.common.model.UserApi.URL_AVATAR;
 import static com.chavaillaz.client.common.model.UserApi.URL_PREFERENCES;
 import static com.chavaillaz.client.common.model.UserApi.URL_USER;
 import static com.chavaillaz.client.common.model.UserApi.stubForUserApi;
+import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
 import static com.github.tomakehurst.wiremock.client.WireMock.aMultipart;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.binaryEqualTo;
@@ -19,8 +20,11 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
+import static com.github.tomakehurst.wiremock.client.WireMock.seeOther;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.temporaryRedirect;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.concurrent.CompletableFuture.allOf;
@@ -30,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.junit.jupiter.api.Named.named;
 
 import java.io.File;
 import java.io.IOException;
@@ -45,6 +50,7 @@ import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -55,15 +61,18 @@ import java.util.stream.Stream;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
+import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.chavaillaz.client.common.exception.DeserializationException;
@@ -71,6 +80,7 @@ import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.security.AnonymousAuthentication;
 import com.chavaillaz.client.common.security.Authentication;
+import com.chavaillaz.client.common.security.TokenAuthentication;
 import com.chavaillaz.client.common.utility.ProxyConfiguration;
 
 /**
@@ -143,6 +153,15 @@ public abstract class AbstractUserApiTest {
             }
 
         };
+    }
+
+    /**
+     * Tells whether the client follows redirects.
+     *
+     * @return {@code true} if it does, {@code false} if it gives them back
+     */
+    protected boolean followsRedirects() {
+        return true;
     }
 
     @BeforeEach
@@ -445,6 +464,64 @@ public abstract class AbstractUserApiTest {
                 .withoutHeader("Authorization")
                 .withoutHeader("X-Api-Key")
                 .withoutHeader("Cookie"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("credentials")
+    @DisplayName("Keeps the credentials when redirected within the service")
+    void testRedirect(Authentication authentication, WireMockRuntimeInfo wiremock) throws IOException {
+        assumeTrue(followsRedirects());
+        stubFor(get(URL_USER).willReturn(temporaryRedirect("/users/1")));
+        stubFor(post(URL_PREFERENCES).willReturn(seeOther("/users/1")));
+        stubFor(get("/users/1").willReturn(okJson("{\"username\": \"Redirected\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), authentication, null)) {
+            assertThat(api.getUser().join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Redirected");
+            api.updatePreferences(Map.of("language", "en")).join();
+        }
+
+        RequestPatternBuilder requests = getRequestedFor(urlEqualTo("/users/1"));
+        headers(authentication).forEach((name, value) -> requests.withHeader(name, equalTo(value)));
+        verify(2, requests);
+    }
+
+    @ParameterizedTest
+    @MethodSource("credentials")
+    @DisplayName("Loses the credentials when redirected to another service, even if this one redirects it back")
+    void testRedirectToAnotherService(Authentication authentication, WireMockRuntimeInfo wiremock) throws IOException {
+        assumeTrue(followsRedirects());
+        stubFor(get(URL_USER).willReturn(temporaryRedirect(otherService.baseUrl() + "/users/1")));
+        otherService.stubFor(get("/users/1").willReturn(temporaryRedirect("/users/2")));
+        otherService.stubFor(get("/users/2").willReturn(temporaryRedirect(wiremock.getHttpBaseUrl() + "/users/3")));
+        stubFor(get("/users/3").willReturn(okJson("{\"username\": \"Redirected\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), authentication, null)) {
+            assertThat(api.getUser().join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Redirected");
+        }
+
+        RequestPatternBuilder requests = getRequestedFor(urlPathMatching("/users/."));
+        headers(authentication).forEach((name, value) -> requests.withoutHeader(name));
+        otherService.verify(2, requests);
+        verify(1, requests);
+    }
+
+    static Stream<Named<Authentication>> credentials() {
+        return Stream.of(
+                named("Token", new TokenAuthentication("token")),
+                named("Header of its own", newAuthentication(Map.of("X-Api-Key", "key"), Map.of())),
+                named("Cookie", newAuthentication(Map.of(), Map.of("session", "abc"))),
+                named("All of them", CREDENTIALS));
+    }
+
+    private static Map<String, String> headers(Authentication authentication) {
+        Map<String, String> headers = new HashMap<>();
+        authentication.fillHeaders(headers::put);
+        getCookieHeader(authentication).ifPresent(value -> headers.put("Cookie", value));
+        return headers;
     }
 
     @Test

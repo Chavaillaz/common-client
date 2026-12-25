@@ -3,6 +3,7 @@ package com.chavaillaz.client.common.apache;
 import static com.chavaillaz.client.common.apache.ApacheHttpUtils.defaultHttpClientBuilder;
 import static com.chavaillaz.client.common.apache.ApacheHttpUtils.multipartWithFiles;
 import static com.chavaillaz.client.common.model.UserApi.URL_AVATAR;
+import static com.chavaillaz.client.common.model.UserApi.URL_PREFERENCES;
 import static com.chavaillaz.client.common.model.UserApi.URL_USER;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -12,7 +13,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.notFound;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.seeOther;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.temporaryRedirect;
+import static com.github.tomakehurst.wiremock.client.WireMock.unauthorized;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
@@ -20,6 +24,9 @@ import static com.github.tomakehurst.wiremock.http.Fault.CONNECTION_RESET_BY_PEE
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.util.concurrent.CompletableFuture.supplyAsync;
+import static org.apache.commons.lang3.StringUtils.substringBefore;
+import static org.apache.hc.client5.http.RouteInfo.LayerType.PLAIN;
+import static org.apache.hc.client5.http.RouteInfo.TunnelType.TUNNELLED;
 import static org.apache.hc.client5.http.async.methods.SimpleRequestBuilder.put;
 import static org.apache.hc.core5.http2.H2Error.INTERNAL_ERROR;
 import static org.apache.hc.core5.http2.HttpVersionPolicy.FORCE_HTTP_2;
@@ -35,6 +42,8 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Scanner;
@@ -45,6 +54,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import io.vertx.core.Vertx;
@@ -52,14 +62,22 @@ import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
 import org.apache.hc.client5.http.HttpRoute;
 import org.apache.hc.client5.http.async.AsyncExecChain;
+import org.apache.hc.client5.http.async.methods.SimpleHttpRequest;
 import org.apache.hc.client5.http.async.methods.SimpleRequestBuilder;
+import org.apache.hc.client5.http.auth.AuthScope;
+import org.apache.hc.client5.http.auth.UsernamePasswordCredentials;
 import org.apache.hc.client5.http.config.TlsConfig;
+import org.apache.hc.client5.http.impl.LaxRedirectStrategy;
 import org.apache.hc.client5.http.impl.async.CloseableHttpAsyncClient;
+import org.apache.hc.client5.http.impl.async.HttpAsyncClients;
+import org.apache.hc.client5.http.impl.auth.BasicCredentialsProvider;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManager;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
 import org.apache.hc.client5.http.nio.AsyncConnectionEndpoint;
 import org.apache.hc.core5.concurrent.FutureCallback;
+import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.protocol.HttpContext;
+import org.apache.hc.core5.net.URIAuthority;
 import org.apache.hc.core5.reactor.ConnectionInitiator;
 import org.apache.hc.core5.reactor.IOReactorConfig;
 import org.apache.hc.core5.util.Timeout;
@@ -118,6 +136,174 @@ class ApacheHttpTest extends AbstractUserApiTest {
         }
 
         verify(getRequestedFor(urlEqualTo(URL_USER)).withHeader("Cookie", equalTo("session=abc")));
+    }
+
+    @Test
+    @DisplayName("Loses the credentials with a client of the application allowing every redirect as well")
+    void testRedirectAllowedByApplication(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(temporaryRedirect(otherService.baseUrl() + URL_USER)));
+        otherService.stubFor(get(URL_USER).willReturn(okJson("{}")));
+        CloseableHttpAsyncClient client = HttpAsyncClients.custom()
+                .setRedirectStrategy(LaxRedirectStrategy.INSTANCE)
+                .build();
+
+        try (UserApi api = new ApacheHttpUserApi(client, wiremock.getHttpBaseUrl(), CREDENTIALS)) {
+            assertThat(api.getUser()).succeedsWithin(Duration.ofSeconds(30));
+        }
+
+        otherService.verify(getRequestedFor(urlEqualTo(URL_USER))
+                .withoutHeader("Authorization")
+                .withoutHeader("X-Api-Key")
+                .withoutHeader("Cookie"));
+    }
+
+    @Test
+    @DisplayName("Gives another service the password the application has for it, and not the credentials")
+    void testRedirectToServiceWithPassword(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(temporaryRedirect(otherService.baseUrl() + URL_USER)));
+        otherService.stubFor(get(URL_USER).willReturn(unauthorized().withHeader("WWW-Authenticate", "Basic realm=\"Other\"")));
+        otherService.stubFor(get(URL_USER).withBasicAuth("user", "password").willReturn(okJson("{}")));
+        BasicCredentialsProvider passwords = new BasicCredentialsProvider();
+        passwords.setCredentials(new AuthScope("localhost", otherService.getPort()),
+                new UsernamePasswordCredentials("user", "password".toCharArray()));
+
+        try (UserApi api = new ApacheHttpUserApi(defaultHttpClientBuilder(null).setDefaultCredentialsProvider(passwords).build(),
+                wiremock.getHttpBaseUrl(), newAuthentication(Map.of("X-Api-Key", "key"), Map.of("session", "abc")))) {
+            assertThat(api.getUser()).succeedsWithin(Duration.ofSeconds(30));
+        }
+
+        otherService.verify(2, getRequestedFor(urlEqualTo(URL_USER))
+                .withoutHeader("X-Api-Key")
+                .withoutHeader("Cookie"));
+    }
+
+    @Test
+    @DisplayName("Loses the credentials when redirected to another service through a proxy, which gets none either")
+    void testRedirectThroughTunnel() throws IOException {
+        try (ServerSocket proxy = new ServerSocket(0);
+             UserApi api = new ApacheHttpUserApi(defaultHttpClientBuilder(null)
+                     // A tunnel without TLS, for the requests in it to be read here
+                     .setRoutePlanner((service, context) -> new HttpRoute(service, null,
+                             new HttpHost("localhost", proxy.getLocalPort()), false, TUNNELLED, PLAIN))
+                     .build(), "http://service.invalid:80", CREDENTIALS)) {
+            CompletableFuture<User> user = api.getUser();
+
+            List<String> requests = new ArrayList<>();
+            answerThroughTunnel(proxy, requests, "302 Found\r\nLocation: /users/1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+            answerThroughTunnel(proxy, requests, "302 Found\r\nLocation: http://other.invalid:80/users/2\r\nContent-Length: 0\r\n\r\n");
+            answerThroughTunnel(proxy, requests, "200 OK\r\nContent-Length: 2\r\n\r\n{}");
+
+            assertThat(user).succeedsWithin(Duration.ofSeconds(30));
+            assertThat(requests)
+                    .extracting(request -> substringBefore(request, " HTTP") + " with "
+                            + Stream.of("Authorization", "X-Api-Key", "Cookie").filter(request::contains).toList())
+                    .containsExactly(
+                            "CONNECT service.invalid:80 with []",
+                            "GET /user with [Authorization, X-Api-Key, Cookie]",
+                            "CONNECT service.invalid:80 with []",
+                            "GET /users/1 with [Authorization, X-Api-Key, Cookie]",
+                            "CONNECT other.invalid:80 with []",
+                            "GET /users/2 with []");
+        }
+    }
+
+    /**
+     * Opens the tunnel a client asks for, answers the request sent through it, and adds both to the requests given.
+     */
+    private static void answerThroughTunnel(ServerSocket proxy, List<String> requests, String response) throws IOException {
+        proxy.setSoTimeout(20_000);
+        try (Socket connection = proxy.accept();
+             Scanner request = new Scanner(connection.getInputStream()).useDelimiter("\r\n\r\n")) {
+            connection.setSoTimeout(20_000);
+            requests.add(request.next());
+            connection.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\n".getBytes());
+            requests.add(request.next());
+            connection.getOutputStream().write(("HTTP/1.1 " + response).getBytes());
+        }
+    }
+
+    @Test
+    @DisplayName("Loses the credentials an interceptor of the application replaced as well")
+    void testRedirectWithReplacedCredentials(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(temporaryRedirect(otherService.baseUrl() + URL_USER)));
+        otherService.stubFor(get(URL_USER).willReturn(okJson("{}")));
+        CloseableHttpAsyncClient client = defaultHttpClientBuilder(null)
+                .addExecInterceptorFirst("renewal", (request, body, scope, chain, callback) -> {
+                    request.setHeader("X-Api-Key", "renewed");
+                    chain.proceed(request, body, scope, callback);
+                })
+                .build();
+
+        try (UserApi api = new ApacheHttpUserApi(client, wiremock.getHttpBaseUrl(), CREDENTIALS)) {
+            assertThat(api.getUser()).succeedsWithin(Duration.ofSeconds(30));
+        }
+
+        verify(getRequestedFor(urlEqualTo(URL_USER)).withHeader("X-Api-Key", equalTo("renewed")));
+        otherService.verify(getRequestedFor(urlEqualTo(URL_USER)).withoutHeader("X-Api-Key"));
+    }
+
+    @Test
+    @DisplayName("Loses the credentials of a request that an implementation sends with the client itself as well")
+    void testRedirectOfOwnRequest(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(temporaryRedirect(otherService.baseUrl() + URL_USER)));
+        otherService.stubFor(get(URL_USER).willReturn(okJson("{}")));
+
+        try (ApacheHttpUserApi api = new ApacheHttpUserApi(defaultHttpClientBuilder(null).build(), wiremock.getHttpBaseUrl(), CREDENTIALS)) {
+            SimpleHttpRequest request = api.requestBuilder(SimpleRequestBuilder.get(), URL_USER).build();
+            assertThat(api.client.execute(request, api.createContext(), null)).succeedsWithin(Duration.ofSeconds(30));
+        }
+
+        verify(getRequestedFor(urlEqualTo(URL_USER)).withHeader("X-Api-Key", equalTo("key")));
+        otherService.verify(getRequestedFor(urlEqualTo(URL_USER))
+                .withoutHeader("Authorization")
+                .withoutHeader("X-Api-Key")
+                .withoutHeader("Cookie"));
+    }
+
+    @Test
+    @DisplayName("Keeps the credentials when it repeats a request redirected within the service")
+    void testRepeatedRedirect(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(post(URL_PREFERENCES).willReturn(seeOther("/users/1")));
+        stubFor(get("/users/1").inScenario("Reset").whenScenarioStateIs(STARTED).willSetStateTo("Repeat")
+                .willReturn(aResponse().withFault(CONNECTION_RESET_BY_PEER)));
+        stubFor(get("/users/1").inScenario("Reset").whenScenarioStateIs("Repeat").willReturn(ok()));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), CREDENTIALS, null)) {
+            assertThat(api.updatePreferences(Map.of("language", "en"))).succeedsWithin(Duration.ofSeconds(30));
+        }
+
+        verify(2, getRequestedFor(urlEqualTo("/users/1"))
+                .withHeader("Authorization", equalTo("Bearer token"))
+                .withHeader("X-Api-Key", equalTo("key"))
+                .withHeader("Cookie", equalTo("session=abc")));
+    }
+
+    @Test
+    @DisplayName("Sends each request as the interceptors of the application leave it")
+    void testInterceptedRequest(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(temporaryRedirect("/users/1")));
+        stubFor(get("/users/1").willReturn(okJson("{}")));
+        CloseableHttpAsyncClient client = defaultHttpClientBuilder(null)
+                .addExecInterceptorLast("signature", (request, body, scope, chain, callback) -> {
+                    request.removeHeaders("X-Api-Key");
+                    chain.proceed(request, body, scope, callback);
+                })
+                .addRequestInterceptorLast((request, body, context) -> {
+                    request.setAuthority(new URIAuthority("service.invalid"));
+                    request.removeHeaders("Authorization");
+                })
+                .build();
+
+        try (UserApi api = new ApacheHttpUserApi(client, wiremock.getHttpBaseUrl(), CREDENTIALS)) {
+            assertThat(api.getUser()).succeedsWithin(Duration.ofSeconds(30));
+        }
+
+        for (String url : List.of(URL_USER, "/users/1")) {
+            verify(getRequestedFor(urlEqualTo(url))
+                    .withHeader("Cookie", equalTo("session=abc"))
+                    .withoutHeader("Authorization")
+                    .withoutHeader("X-Api-Key"));
+        }
     }
 
     @Test
