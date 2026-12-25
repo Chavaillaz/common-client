@@ -137,6 +137,18 @@ public abstract class AbstractUserApiTest {
     }
 
     @Test
+    @DisplayName("Asks for a URL having text outside ASCII in UTF-8")
+    void testUrlOutsideAscii(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(urlEqualTo("/z%C3%BCrich/user")).willReturn(okJson("{\"username\": \"Zoë\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl() + "/zürich", new AnonymousAuthentication(), null)) {
+            assertThat(api.getUser().join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Zoë");
+        }
+    }
+
+    @Test
     @DisplayName("Sends the body it serializes as JSON")
     void testUpdateUser(WireMockRuntimeInfo wiremock) throws IOException {
         stubFor(put(URL_USER)

@@ -101,6 +101,19 @@ class AbstractHttpClientTest {
                 .hasToString("http://localhost:8080/" + path.replace("{0}", "7"));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "http://localhost:8080, /cafés?city=Zürich, http://localhost:8080/caf%C3%A9s?city=Z%C3%BCrich",
+            "http://localhost:8080/日本, /😀, http://localhost:8080/%E6%97%A5%E6%9C%AC/%F0%9F%98%80",
+            "http://localhost:8080/, https://other.host/50%25/été, https://other.host/50%25/%C3%A9t%C3%A9",
+            "http://localhost:8080/, /Zoe\u0308, http://localhost:8080/Zoe%CC%88",
+            "http://bücher.example/é, /à, http://bücher.example/%C3%A9/%C3%A0"
+    })
+    @DisplayName("Encodes in UTF-8 what the base URL and a path have outside ASCII, but for the name of a host")
+    void testUrlOutsideAscii(String baseUrl, String path, String url) {
+        assertThat(newClient(baseUrl).url(path)).hasToString(url);
+    }
+
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"en-US", "de-CH", "fr-CH", "ar-EG"})
     @DisplayName("Writes a number with its digits alone, whatever the default locale")
