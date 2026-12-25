@@ -26,6 +26,7 @@ import com.chavaillaz.client.common.security.Authentication;
 /**
  * Abstract class implementing common parts for OkHttp.
  */
+@SuppressWarnings("exports")
 public abstract class AbstractOkHttpClient extends AbstractHttpClient implements AutoCloseable {
 
     public static final RequestBody EMPTY_BODY = RequestBody.create(EMPTY, null);

@@ -49,6 +49,7 @@ import com.chavaillaz.client.common.security.Authentication;
 /**
  * Abstract class implementing common parts for Apache HTTP.
  */
+@SuppressWarnings("exports")
 public abstract class AbstractApacheHttpClient extends AbstractHttpClient implements AutoCloseable {
 
     protected final CloseableHttpAsyncClient client;

@@ -35,6 +35,7 @@ import com.chavaillaz.client.common.security.Authentication;
 /**
  * Abstract class implementing common parts for Vert.x HTTP.
  */
+@SuppressWarnings("exports")
 public abstract class AbstractVertxHttpClient extends AbstractHttpClient implements AutoCloseable {
 
     // As many as Vert.x follows by default

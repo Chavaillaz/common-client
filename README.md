@@ -36,7 +36,9 @@ Presently, it supports the following HTTP clients:
     - With Maven, OkHttp is the `com.squareup.okhttp3:okhttp-jvm` artifact, its `okhttp` one holding no class
 
 The library is a named module, `com.chavaillaz.client.common`, exporting all its packages. It requires the modules of
-Apache HttpClient, OkHttp and Vert.x statically, so that a module built on it requires the one it calls through.
+Apache HttpClient, OkHttp and Vert.x statically, so that a module built on it requires the one it calls through, and
+needs no other to compile. With Apache HttpClient, it requires `jdk.net` as well, which the jars of that one use without
+declaring it.
 
 ## Installation
 
