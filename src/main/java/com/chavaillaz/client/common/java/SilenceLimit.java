@@ -73,6 +73,9 @@ final class SilenceLimit {
     static <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpClient client, HttpRequest.Builder builder, BodyHandler<T> handler,
                                                             CompletableFuture<Throwable> givenUp,
                                                             Function<Duration, CompletableFuture<@Nullable Void>> timers) {
+        if (givenUp.isDone()) {
+            return failedFuture(givenUp.join());
+        }
         HttpRequest request = builder.build();
         Duration limit = request.timeout().orElse(DEFAULT_LIMIT);
         // The wait for the answer includes the connection: a second more lets the client report by itself that it failed

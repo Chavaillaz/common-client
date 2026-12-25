@@ -345,6 +345,25 @@ public abstract class AbstractHttpClient {
     }
 
     /**
+     * Checks that a response is not a redirect nobody followed: what was asked for is then at another address.
+     *
+     * @param method   The request method
+     * @param url      The request URL
+     * @param code     The status code returned
+     * @param location The {@code Location} returned, or {@code null} if there is none
+     * @param type     The type of what was asked for. With {@link Void}, a 302 or a 303 is no failure: many services
+     *                 answer so once they did what a request asks for.
+     * @throws ResponseException If the response is such a redirect
+     */
+    protected static void checkRedirect(String method, String url, int code, @Nullable String location, Class<?> type) {
+        boolean done = type == Void.class && (code == 302 || code == 303);
+        if (REDIRECTS.contains(code) && !done) {
+            throw new ResponseException(code, null, "Service responded with " + code + " for " + method + " " + url
+                    + ": redirect to " + location + " not followed");
+        }
+    }
+
+    /**
      * Gives the executor on which requests end: it deserializes their responses, and runs the continuations of the
      * futures returned. The HTTP client would receive no other response on a thread of its own meanwhile, not even one
      * that a continuation waits for.

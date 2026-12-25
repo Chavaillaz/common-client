@@ -114,6 +114,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
                                                              Function<HttpRequest<Buffer>, Future<HttpResponse<Buffer>>> sender,
                                                              JavaType returnType) {
         return handleAsyncBase(request, sender)
+                .thenApply(response -> checkRedirect(request, response, returnType.getRawClass()))
                 .thenApply(HttpResponse::bodyAsString)
                 .thenApply(body -> deserialize(body, returnType));
     }
@@ -128,6 +129,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
     protected CompletableFuture<InputStream> handleAsync(HttpRequest<Buffer> request,
                                                          Function<HttpRequest<Buffer>, Future<HttpResponse<Buffer>>> sender) {
         return handleAsyncBase(request, sender)
+                .thenApply(response -> checkRedirect(request, response, InputStream.class))
                 // A response without content, such as a 204, has no body at all rather than an empty one
                 .thenApply(response -> Objects.requireNonNullElseGet(response.body(), Buffer::buffer))
                 .thenApply(VertxInputStream::new);
@@ -229,7 +231,8 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
     }
 
     /**
-     * Checks the response and throws an exception in case of unsuccessful call (not 2xx or 3xx status code).
+     * Checks the response and throws an exception in case of unsuccessful call: a status code from 400 on, or the one of
+     * a redirect nobody followed (301, 307 or 308).
      *
      * @param request  The request sent
      * @param response The HTTP response received
@@ -244,6 +247,11 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
                     response.bodyAsString()
             );
         }
+        return checkRedirect(request, response, Void.class);
+    }
+
+    private static HttpResponse<Buffer> checkRedirect(HttpRequest<Buffer> request, HttpResponse<Buffer> response, Class<?> type) {
+        checkRedirect(request.method().name(), url(request), response.statusCode(), response.getHeader(HEADER_LOCATION), type);
         return response;
     }
 

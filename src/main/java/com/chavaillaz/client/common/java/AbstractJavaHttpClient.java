@@ -1,6 +1,7 @@
 package com.chavaillaz.client.common.java;
 
 import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
+import static java.net.http.HttpClient.Redirect.NEVER;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -18,9 +19,11 @@ import java.net.http.HttpResponse.BodySubscriber;
 import java.net.http.HttpResponse.BodySubscribers;
 import java.net.http.HttpResponse.ResponseInfo;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JavaType;
@@ -32,6 +35,8 @@ import com.chavaillaz.client.common.security.Authentication;
  * Abstract class implementing common parts for Java HTTP.
  */
 public abstract class AbstractJavaHttpClient extends AbstractHttpClient implements AutoCloseable {
+
+    private static final int MAX_REDIRECTS = 5;
 
     protected final HttpClient client;
 
@@ -77,7 +82,8 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
     }
 
     /**
-     * Checks the response and throws an exception in case of unsuccessful call (not 2xx or 3xx status code).
+     * Checks the response and throws an exception in case of unsuccessful call: a status code from 400 on, or the one of
+     * a redirect nobody followed (301, 307 or 308).
      *
      * @param response The HTTP response received
      * @param <T>      The response body type
@@ -94,6 +100,17 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
                             : Objects.toString(response.body(), null)
             );
         }
+        return checkRedirect(response, Void.class);
+    }
+
+    private static <T> HttpResponse<T> checkRedirect(HttpResponse<T> response, Class<?> type) {
+        checkRedirect(
+                response.request().method(),
+                response.request().uri().toString(),
+                response.statusCode(),
+                response.headers().firstValue(HEADER_LOCATION).orElse(null),
+                type
+        );
         return response;
     }
 
@@ -119,7 +136,7 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
      */
     protected <T> CompletableFuture<@Nullable T> sendAsync(HttpRequest.Builder requestBuilder, JavaType returnType) {
         return read(sendAsyncBase(requestBuilder, BodyHandlers.ofString()),
-                response -> deserialize(response.body(), returnType));
+                response -> deserialize(checkRedirect(response, returnType.getRawClass()).body(), returnType));
     }
 
     /**
@@ -129,43 +146,106 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
      * @return A {@link CompletableFuture} with the input stream
      */
     protected CompletableFuture<InputStream> sendAsync(HttpRequest.Builder requestBuilder) {
-        return read(sendAsyncBase(requestBuilder, AbstractJavaHttpClient::streamBody), HttpResponse::body);
+        return read(sendAsyncBase(requestBuilder, AbstractJavaHttpClient::streamBody),
+                response -> checkRedirect(response, InputStream.class).body());
     }
 
     /**
      * Sends a request and returns the corresponding response, or fails once the service is silent for 30 seconds.
      * <p>
      * The timeout of the request replaces that limit, but the JDK also applies it to the whole upload and, from Java 26
-     * on, to the whole download. The limit is also on the source of a body of known length, and on all the redirects of
-     * a request without a body together. A stream nobody reads is not limited, nor is a body of unknown length while it
-     * is sent: the service may then not be the one awaited.
+     * on, to the whole download. The limit is also on the source of a body of known length. A stream nobody reads is not
+     * limited, nor is a body of unknown length while it is sent: the service may then not be the one awaited.
      * <p>
      * Unless it asks for a version itself, a request without TLS goes over HTTP/1.1, whatever the version of the client:
      * for HTTP/2, the JDK offers to upgrade the connection, at which some services ignore the body. The same goes for a
      * body beyond 65,535 bytes or of unknown length, over TLS as well: over HTTP/2, the JDK may take all of it in
      * memory at once, and the limit then includes the time to send it.
+     * <p>
+     * This class follows the redirects, each of them within a limit of its own: up to five in a row, and never from
+     * HTTPS to HTTP. A client following them itself is left to do so, within one limit for all of them, but gives most
+     * credentials to any service it is redirected to.
      *
      * @param requestBuilder The request builder
-     * @param bodyHandler    The handler of the response body
+     * @param bodyHandler    The handler of the response body, but for the one of a redirect that is followed
      * @param <T>            The response body type
      * @return A {@link CompletableFuture} with the response
      */
     protected <T> CompletableFuture<HttpResponse<T>> sendAsyncBase(HttpRequest.Builder requestBuilder, BodyHandler<T> bodyHandler) {
         HttpRequest request = requestBuilder.build();
-        HttpRequest.Builder sent = requestBuilder.copy();
-        if (request.version().isEmpty() && "http".equalsIgnoreCase(request.uri().getScheme())) {
-            sent.version(HTTP_1_1);
-        }
+        int redirects = followsRedirects() && client.followRedirects() == NEVER ? MAX_REDIRECTS : 0;
         Exchange<HttpResponse<T>> exchange = new Exchange<>(new CompletableFuture<>());
-        SilenceLimit.sendAsync(client, sent, bodyHandler, exchange.givenUp).thenAccept(response -> {
-            if (!exchange.complete(response)) {
+        send(requestBuilder, bodyHandler, redirects, exchange);
+        return receive(exchange, request.method(), request.uri().toString(), this::checkResponse);
+    }
+
+    /**
+     * Tells whether this class follows the redirects, which the client does not do by default.
+     * Override this method to follow none: a 302 or a 303 is then a response, and any other redirect a failure.
+     *
+     * @return {@code true} by default
+     */
+    protected boolean followsRedirects() {
+        return true;
+    }
+
+    /**
+     * Sends a request, then the ones it is redirected to.
+     *
+     * @param requestBuilder The request builder
+     * @param bodyHandler    The handler of the body of the last response
+     * @param redirects      The number of redirects still to follow
+     * @param exchange       The future response, the same for all of them
+     * @param <T>            The response body type
+     */
+    private <T> void send(HttpRequest.Builder requestBuilder, BodyHandler<T> bodyHandler, int redirects, Exchange<HttpResponse<T>> exchange) {
+        HttpRequest request = requestBuilder.build();
+        HttpRequest.Builder versioned = requestBuilder.copy();
+        if (request.version().isEmpty() && "http".equalsIgnoreCase(request.uri().getScheme())) {
+            versioned.version(HTTP_1_1);
+        }
+        AtomicReference<HttpRequest.@Nullable Builder> next = new AtomicReference<>();
+        SilenceLimit.sendAsync(client, versioned, response -> {
+            next.set(redirects > 0 ? redirect(request, response).orElse(null) : null);
+            return next.get() != null ? BodySubscribers.replacing(null) : bodyHandler.apply(response);
+        }, exchange.givenUp).thenAccept(response -> {
+            if (next.get() != null) {
+                send(next.get(), bodyHandler, redirects - 1, exchange);
+            } else if (!exchange.complete(response)) {
                 close(response);
             }
         }).exceptionally(failure -> {
             exchange.completeExceptionally(failure);
             return null;
         });
-        return receive(exchange, request.method(), request.uri().toString(), this::checkResponse);
+    }
+
+    /**
+     * Gives the request a response redirects to: as the JDK would, except that a {@code HEAD} stays one, that no header
+     * tells the type of a body left out, and that no credentials go to another service.
+     *
+     * @param request  The request sent
+     * @param response The response received
+     * @return The builder of the next request, or empty if there is none to follow
+     */
+    Optional<HttpRequest.Builder> redirect(HttpRequest request, ResponseInfo response) {
+        URI from = request.uri();
+        int code = response.statusCode();
+        boolean toGet = switch (code) {
+            case 301, 302 -> "POST".equals(request.method());
+            case 303 -> !"HEAD".equals(request.method());
+            default -> false;
+        };
+        return redirection(from, code, response.headers().firstValue(HEADER_LOCATION).orElse(null))
+                .filter(to -> "http".equalsIgnoreCase(from.getScheme()) || "https".equalsIgnoreCase(to.getScheme()))
+                // The JDK sends nothing to a host such as my_service, whose name java.net.URI does not give
+                .filter(to -> to.getHost() != null)
+                .map(to -> {
+                    boolean kept = keepsCredentials(from, to);
+                    HttpRequest.Builder next = HttpRequest.newBuilder(request, (name, value) ->
+                            (kept || !getCredentialHeaders().contains(name)) && !(toGet && HEADER_CONTENT_TYPE.equalsIgnoreCase(name)));
+                    return (toGet ? next.GET() : next).uri(to);
+                });
     }
 
     /**

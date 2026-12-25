@@ -137,7 +137,7 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
     protected <T> CompletableFuture<@Nullable T> sendAsync(Request.Builder requestBuilder, JavaType returnType) {
         // The tag has the callback receive the body as well, for the executor not to wait for the service
         return read(sendAsyncBase(requestBuilder.build().newBuilder().tag(JavaType.class, returnType)),
-                response -> handleResponse(response, returnType));
+                response -> handleResponse(checkRedirect(response, returnType.getRawClass()), returnType));
     }
 
     /**
@@ -147,7 +147,7 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      * @return A {@link CompletableFuture} with the input stream
      */
     protected CompletableFuture<InputStream> sendAsync(Request.Builder requestBuilder) {
-        return read(sendAsyncBase(requestBuilder), response -> response.body().byteStream());
+        return read(sendAsyncBase(requestBuilder), response -> checkRedirect(response, InputStream.class).body().byteStream());
     }
 
     /**
@@ -179,6 +179,11 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
                     getBodyOrError(response)
             );
         }
+        return checkRedirect(response, Void.class);
+    }
+
+    private static Response checkRedirect(Response response, Class<?> type) {
+        checkRedirect(response.request().method(), url(response.request()), response.code(), response.header(HEADER_LOCATION), type);
         return response;
     }
 

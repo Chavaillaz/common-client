@@ -1,6 +1,7 @@
 package com.chavaillaz.client.common.java;
 
 import static java.net.http.HttpClient.Version.HTTP_2;
+import static java.util.concurrent.CompletableFuture.completedFuture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIOException;
 
@@ -272,6 +273,14 @@ class SilenceLimitTest {
                     .withThrowableOfType(ExecutionException.class)
                     .withCauseInstanceOf(CancellationException.class);
         }
+    }
+
+    @Test
+    @DisplayName("Sends nothing for a caller who has already given up")
+    void testGivenUpBefore() {
+        assertThat(send(client, request(), BodyHandlers.ofString(), completedFuture(new CancellationException())))
+                .isCompletedExceptionally();
+        assertThat(timers).isEmpty();
     }
 
     @Test

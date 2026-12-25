@@ -59,6 +59,11 @@ class OkHttpTest extends AbstractUserApiTest {
         return new OkHttpUserApi(client, baseUrl, new AnonymousAuthentication());
     }
 
+    @Override
+    protected UserApi newUserApiWithoutRedirects(String baseUrl) {
+        return new OkHttpUserApi(defaultHttpClientBuilder(null).followRedirects(false).build(), baseUrl, new AnonymousAuthentication());
+    }
+
     @Test
     @DisplayName("Ends the threads and the connections of its client once closed")
     void testClose(WireMockRuntimeInfo wiremock) throws Exception {

@@ -112,9 +112,13 @@ personal access token (classic) with the `read:packages` scope, which goes in th
     - A request to a whole URL, such as one the service gave, only has the headers and the cookies of the authentication
       if it goes to the service: the scheme, the host and the port of the base URL, or its host over HTTPS where the
       base URL has HTTP. Override the `isTrusted` method for a service having another address as well
+    - Every client follows redirects: up to 5 in a row with Java HTTP, never from HTTPS to HTTP, 50 with Apache HTTP, 20
+      with OkHttp and 16 with Vert.x, which only follows the ones of a `GET` or a `HEAD`, and a 303. To follow none,
+      build the HTTP client so, or override the `followsRedirects` method with Java HTTP. A redirect nobody followed
+      fails with a `ResponseException`, except a 302 or a 303 for a `Void`: many services answer so once they are done
     - A redirect within the service keeps the credentials, and one to any other service goes on without them, up to its
       end. Those are `Authorization`, `Cookie` and the headers the authentication fills: add to `getCredentialHeaders()`
-      the name of any other one a request has
+      the name of any other one a request has. A Java HTTP client built to follow redirects itself keeps most of them
     - Read a response, when `sendAsync` does not do it for you, with the `read` method rather than `thenApply`: giving up
       the future of the latter would not abort the request
     - Every client reads the files of `multipartWithFiles` while it sends them, rather than holding them in memory. The
@@ -140,6 +144,10 @@ follows, which no compiler tells:
 - **The credentials only go to the service**, no longer to whatever host a whole URL names, or a redirect. A service
   writing its URLs with another address than the base URL needs an override of `isTrusted`. With Vert.x, the limit and
   the handler an application gives its client for redirects do not count for a request having credentials.
+- **Java HTTP follows redirects**, as the three others already did. An implementation wanting none has to override
+  `followsRedirects`.
+- **A redirect nobody followed is a failure**, except a 302 or a 303 for a `Void`. The result was `null`, or the page of
+  the redirect.
 - **A request fails once the service is silent for 30 seconds**, as it already did with OkHttp. A slower service needs a
   longer limit:
     - With Java HTTP, the `timeout` of a request, or of all of them in an override of `requestBuilder`; the JDK also
