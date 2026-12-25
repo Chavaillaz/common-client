@@ -14,6 +14,7 @@ import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.cookie.BasicCookieStore;
 import org.apache.hc.client5.http.entity.mime.FileBody;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.ChainElement;
 import org.apache.hc.client5.http.impl.async.HttpAsyncClientBuilder;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
 import org.apache.hc.core5.http.HttpHost;
@@ -37,6 +38,7 @@ public final class ApacheHttpUtils {
     /**
      * Creates a new asynchronous Apache HTTP client builder with default configuration (30 seconds timeout).
      * Once connected, the timeout is on the silence of the connection.
+     * A request given up is aborted at any time, which a client built otherwise can miss.
      *
      * @param proxy The proxy configuration
      * @return The corresponding client
@@ -55,7 +57,8 @@ public final class ApacheHttpUtils {
                 // Not the response timeout of a request: over HTTP/2, it cuts a long upload and misses a silent connection
                 .setIOReactorConfig(IOReactorConfig.custom()
                         .setSoTimeout(Timeout.ofSeconds(30))
-                        .build());
+                        .build())
+                .addExecInterceptorBefore(ChainElement.PROTOCOL.name(), "cancellation", RequestCancellation::execute);
     }
 
     /**

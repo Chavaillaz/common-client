@@ -6,9 +6,13 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.http.HttpRequest;
+import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -41,6 +45,23 @@ class JavaHttpTest extends AbstractUserApiTest {
             }
 
         };
+    }
+
+    @Test
+    @DisplayName("Closes the connection of an error response whose body is a stream nobody gets")
+    void testErrorResponseStream() throws IOException {
+        try (ServerSocket service = new ServerSocket(0);
+             JavaHttpUserApi api = new JavaHttpUserApi(defaultHttpClientBuilder(null).build(),
+                     "http://localhost:" + service.getLocalPort(), new AnonymousAuthentication())) {
+            service.setSoTimeout(20_000);
+            CompletableFuture<?> response = api.sendAsyncBase(api.requestBuilder("/user"), BodyHandlers.ofInputStream());
+            try (Socket connection = service.accept()) {
+                connection.getOutputStream().write("HTTP/1.1 500 Error\r\nContent-Length: 100\r\n\r\n".getBytes());
+
+                assertThat(response).failsWithin(Duration.ofSeconds(30));
+                assertThatClientCloses(connection);
+            }
+        }
     }
 
     @Test

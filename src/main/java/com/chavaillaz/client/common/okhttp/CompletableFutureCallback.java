@@ -44,7 +44,9 @@ public class CompletableFutureCallback implements Callback {
             } else if (call.request().tag(JavaType.class) != null) {
                 response.body().source().request(Long.MAX_VALUE);
             }
-            future.complete(received);
+            if (!future.complete(received)) {
+                received.close();
+            }
         } catch (Throwable e) {
             // Nothing else ends the future, nor releases the connection
             response.close();

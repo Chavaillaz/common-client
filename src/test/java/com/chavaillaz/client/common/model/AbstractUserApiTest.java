@@ -23,10 +23,12 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.concurrent.CompletableFuture.allOf;
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.io.IOException;
@@ -34,6 +36,9 @@ import java.io.InputStream;
 import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.URLDecoder;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -91,6 +96,15 @@ public abstract class AbstractUserApiTest {
      * @return The API of users
      */
     protected abstract UserApi newUserApi(String baseUrl, Duration limit);
+
+    /**
+     * Tells whether the client can abort a request under way.
+     *
+     * @return {@code true} if it can, {@code false} if the request goes on
+     */
+    protected boolean canAbort() {
+        return true;
+    }
 
     @BeforeEach
     void setup() {
@@ -276,6 +290,34 @@ public abstract class AbstractUserApiTest {
                     .withCauseInstanceOf(RequestException.class);
         } finally {
             service.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("Closes the connection of a request its caller gives up")
+    void testGivenUpRequest() throws IOException {
+        assumeTrue(canAbort());
+        try (ServerSocket service = new ServerSocket(0);
+             UserApi api = newUserApi("http://localhost:" + service.getLocalPort(), new AnonymousAuthentication(), null)) {
+            service.setSoTimeout(20_000);
+            CompletableFuture<User> user = api.getUser();
+            try (Socket connection = service.accept()) {
+                user.orTimeout(1, MILLISECONDS);
+
+                assertThatClientCloses(connection);
+            }
+        }
+    }
+
+    /**
+     * Fails with a {@link SocketTimeoutException} unless the client closes the connection.
+     */
+    protected static void assertThatClientCloses(Socket connection) throws IOException {
+        connection.setSoTimeout(20_000);
+        try {
+            connection.getInputStream().readAllBytes();
+        } catch (SocketException e) {
+            // Closed as well, by a reset
         }
     }
 

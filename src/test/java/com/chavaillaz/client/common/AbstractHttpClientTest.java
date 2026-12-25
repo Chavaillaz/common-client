@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -16,15 +17,20 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -256,6 +262,50 @@ class AbstractHttpClientTest {
                 .failsWithin(Duration.ZERO)
                 .withThrowableOfType(ExecutionException.class)
                 .withCauseInstanceOf(RequestException.class);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("waysToGiveUp")
+    @DisplayName("Gives up the exchange once the caller gives up what is read from its response")
+    void testGivenUpExchange(Consumer<CompletableFuture<String>> caller) {
+        CompletableFuture<String> exchange = new CompletableFuture<>();
+        CompletableFuture<String> response = client.receive(exchange, "GET", "http://localhost:8080/user", identity());
+
+        caller.accept(AbstractHttpClient.read(response, identity()));
+
+        assertThat(exchange).isCancelled();
+    }
+
+    static Stream<Named<Consumer<CompletableFuture<String>>>> waysToGiveUp() {
+        return Stream.of(
+                Named.of("cancel", future -> future.cancel(false)),
+                Named.of("orTimeout", future -> future.completeExceptionally(new TimeoutException())),
+                Named.of("completeOnTimeout", future -> future.complete("Default")));
+    }
+
+    @Test
+    @DisplayName("Closes the response of a request given up before the executor ends it")
+    void testGivenUpResponse() {
+        Queue<Runnable> tasks = new ArrayDeque<>();
+        AtomicBoolean closed = new AtomicBoolean();
+        CompletableFuture<Closeable> exchange = new CompletableFuture<>();
+        CompletableFuture<Closeable> response = newClient(tasks::add).receive(exchange, "GET", "http://localhost:8080/user", identity());
+
+        exchange.complete(() -> closed.set(true));
+        response.cancel(false);
+        tasks.forEach(Runnable::run);
+
+        assertThat(closed).isTrue();
+    }
+
+    @Test
+    @DisplayName("Closes the response that cannot be read")
+    void testUnreadableResponse() {
+        AtomicBoolean closed = new AtomicBoolean();
+        CompletableFuture<Closeable> response = completedFuture(() -> closed.set(true));
+
+        assertThat(AbstractHttpClient.read(response, content -> Objects.requireNonNull(null))).isCompletedExceptionally();
+        assertThat(closed).isTrue();
     }
 
     private static AbstractHttpClient newClient(Executor executor) {

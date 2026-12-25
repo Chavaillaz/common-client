@@ -91,6 +91,8 @@ personal access token (classic) with the `read:packages` scope, which goes in th
       `ResponseException` when the service answers with an error, `RequestException` when it does not answer
     - Their continuations run on the default executor of `CompletableFuture`, in general the common pool, unless the
       implementations of the API override the `executor` method to give another one
+    - Giving one up, by cancelling it or limiting its time with `orTimeout`, aborts its request, except with Vert.x,
+      which cannot abort one. Giving up a future derived from it, such as the one of `thenApply`, is not enough
 - Create the authentication method for your service (in case it does not already exist) by extending
   [Authentication](src/main/java/com/chavaillaz/client/common/security/Authentication.java)
     - Presently, there are token and password authentications available
@@ -106,6 +108,8 @@ personal access token (classic) with the `read:packages` scope, which goes in th
     - Write the URL of a request with its parameters in braces, such as `/users/{0}`: each value is percent-encoded,
       whatever it holds, unless `{+0}` asks for it as it is, to give several segments of the path or a value already
       encoded
+    - Read a response, when `sendAsync` does not do it for you, with the `read` method rather than `thenApply`: giving up
+      the future of the latter would not abort the request
 - Create a central client to manage and get other ones by extending
   [AbstractClient](src/main/java/com/chavaillaz/client/common/AbstractClient.java)
     - Use [LazyCachedObject](src/main/java/com/chavaillaz/client/common/utility/LazyCachedObject.java) to simplify
@@ -134,6 +138,8 @@ follows, which no compiler tells:
 - **The continuations of a future run on the common pool**, as they already did with Java HTTP. The three others ran
   them on the thread receiving the answers of the service, which received no other one meanwhile. A continuation that
   takes long, such as one reading a stream, needs an executor of its own.
+- **Giving up a future aborts its request**, whether by cancelling it or limiting its time with `orTimeout`. Only
+  cancelling the one of Java HTTP did. A request to be kept going needs the limit on a copy of its future (`copy()`).
 - **Every client sends a form URL-encoded in UTF-8.** Apache HTTP encoded it in ISO-8859-1, and OkHttp sent it as
   `multipart/form-data`: a service reading only that one needs a `MultipartBody` instead of `OkHttpUtils.formData`.
 

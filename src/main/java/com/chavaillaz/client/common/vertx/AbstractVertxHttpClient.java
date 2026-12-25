@@ -118,6 +118,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
 
     /**
      * Sends a request and returns the corresponding response buffer.
+     * Vert.x cannot abort a request, which goes on when its caller gives up the future.
      *
      * @param request The request
      * @param sender  The function sending the request, such as {@code HttpRequest::send}

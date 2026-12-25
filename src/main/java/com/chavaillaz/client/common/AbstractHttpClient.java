@@ -12,12 +12,14 @@ import static tools.jackson.databind.cfg.DateTimeFeature.WRITE_DATES_AS_TIMESTAM
 
 import java.math.BigDecimal;
 import java.net.URI;
+import java.net.http.HttpResponse;
 import java.util.Collection;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
@@ -237,7 +239,7 @@ public abstract class AbstractHttpClient {
      * whatever the HTTP client fails with: a {@link RequestException} having it as cause, unless the check throws
      * another one. An {@link Error} and the cancellation of the exchange stay what they are.
      *
-     * @param exchange The future response of the HTTP client
+     * @param exchange The future response of the HTTP client, cancelled once the caller gives up the future returned
      * @param method   The request method
      * @param url      The request URL
      * @param check    The function giving the response back, or throwing the exception of an error response
@@ -245,25 +247,62 @@ public abstract class AbstractHttpClient {
      * @return A {@link CompletableFuture} with the response
      */
     protected <T> CompletableFuture<T> receive(CompletableFuture<T> exchange, String method, String url, UnaryOperator<T> check) {
-        // Of the same kind as the exchange: cancelling a future of the JDK client, or one derived from it, aborts it
-        CompletableFuture<T> result = exchange.newIncompleteFuture();
-        exchange.whenCompleteAsync((response, failure) -> {
+        CompletableFuture<T> checked = exchange.whenCompleteAsync((response, failure) -> {
             // Nothing but leaving the thread of the HTTP client
-        }, executor()).thenApply(check).whenComplete((response, failure) -> {
+        }, executor()).thenApply(check);
+        return result(exchange, checked, failure -> failure(method, url, failure));
+    }
+
+    /**
+     * Reads the response of a request, for a caller giving up the future returned to give up the request as well:
+     * cancelling that future, limiting its time or completing it in any other way aborts the request, or closes its
+     * response if it is already there. The future of {@link CompletableFuture#thenApply} would only give up itself.
+     *
+     * @param response The future response
+     * @param reader   The function reading the response
+     * @param <S>      The response type
+     * @param <T>      The type of what is read
+     * @return A {@link CompletableFuture} with what is read
+     */
+    protected static <S, T extends @Nullable Object> CompletableFuture<T> read(CompletableFuture<S> response, Function<S, T> reader) {
+        return result(response, response.thenApply(reader), UnaryOperator.identity());
+    }
+
+    private static <S, T extends @Nullable Object> CompletableFuture<T> result(CompletableFuture<S> response, CompletableFuture<T> read,
+                                                                               UnaryOperator<Throwable> failures) {
+        // As with the JDK client itself, cancelling its future or any one derived from it aborts the request
+        CompletableFuture<T> result = response.newIncompleteFuture();
+        // Cancels nothing unless the caller ends the result before the response does
+        result.whenComplete((value, failure) -> response.cancel(true));
+        read.whenComplete((value, failure) -> {
             if (failure != null) {
-                result.completeExceptionally(failure(method, url, failure));
-            } else {
-                result.complete(response);
+                response.thenAccept(AbstractHttpClient::close);
+                // The JDK client aborts the request before it cancels the result, which may end here in between
+                result.completeExceptionally(failure.getCause() instanceof CancellationException cancellation ? cancellation : failures.apply(failure));
+            } else if (!result.complete(value)) {
+                close(value);
             }
         });
         return result;
+    }
+
+    private static void close(@Nullable Object response) {
+        // The response of the JDK client is not closeable itself
+        Object content = response instanceof HttpResponse<?> answer ? answer.body() : response;
+        if (content instanceof AutoCloseable closeable) {
+            try {
+                closeable.close();
+            } catch (Exception e) {
+                log.debug("Closing {} failed", content, e);
+            }
+        }
     }
 
     private static Throwable failure(String method, String url, Throwable failure) {
         if (failure instanceof CompletionException && failure.getCause() != null) {
             return failure(method, url, failure.getCause());
         }
-        return failure instanceof ClientException || failure instanceof CancellationException || failure instanceof Error
+        return failure instanceof ClientException || failure instanceof Error
                 ? failure
                 : new RequestException(method, url, failure);
     }
