@@ -169,9 +169,15 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
         }
     }
 
+    /**
+     * Shuts down the executor of the OkHttp client and closes its connections, for everything else using them as well,
+     * such as a client built from it. The requests under way go on, their connections closing once unused for some
+     * minutes, but those waiting for one of them to end fail, as any later one does.
+     */
     @Override
     public void close() {
-        // OkHttp client does not need to be closed
+        client.dispatcher().executorService().shutdown();
+        client.connectionPool().evictAll();
     }
 
 }

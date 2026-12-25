@@ -169,6 +169,9 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
                 : BodySubscribers.ofInputStream();
     }
 
+    /**
+     * Does nothing, as the Java client needs no closing: the requests under way go on, and later ones still work.
+     */
     @Override
     public void close() {
         // Java client does not need to be closed

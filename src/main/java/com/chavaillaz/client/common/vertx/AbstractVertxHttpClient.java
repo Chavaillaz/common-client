@@ -171,6 +171,10 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
                 .replace("+", "%20");
     }
 
+    /**
+     * Closes the Vert.x web client, for everything else using it as well, but not the Vert.x instance it was created
+     * with. The requests under way fail, as any later one does.
+     */
     @Override
     public void close() {
         client.close();
