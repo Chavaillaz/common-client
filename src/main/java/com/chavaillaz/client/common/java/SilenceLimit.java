@@ -73,9 +73,10 @@ final class SilenceLimit {
         long answerLimit = Math.max(MILLISECONDS.convert(limit), MILLISECONDS.convert(client.connectTimeout().orElse(limit)));
         SilenceLimit answer = new SilenceLimit(Duration.ofMillis(answerLimit).plusSeconds(1), timers);
         SilenceLimit body = new SilenceLimit(limit, timers);
+        CompletableFuture<@Nullable Void> failed = new CompletableFuture<>();
         HttpRequest.Builder watched = builder.copy();
         request.bodyPublisher().ifPresent(publisher -> {
-            watched.method(request.method(), new Upload(publisher, answer));
+            watched.method(request.method(), new Upload(publisher, answer, failed));
             long length = publisher.contentLength();
             // Over HTTP/2, the client takes all the service allows in memory at once, and nothing tells when it is sent
             if (request.version().isEmpty() && (length < 0 || length > HTTP2_INITIAL_WINDOW)) {
@@ -89,7 +90,12 @@ final class SilenceLimit {
                 new Download<>(handler.apply(info), answer.end() ? body : answer, new AtomicLong()));
         answer.reached.thenRun(() -> response.cancel(true));
         return response
-                .whenComplete((answered, error) -> answer.end())
+                .whenComplete((answered, error) -> {
+                    answer.end();
+                    if (error != null) {
+                        failed.complete(null);
+                    }
+                })
                 .exceptionallyCompose(error -> failedFuture(answer.reached.getNow(body.reached.getNow(error))));
     }
 
@@ -146,7 +152,7 @@ final class SilenceLimit {
      * Body of a request, of which the client takes a part once the previous one is sent. The source of a body of unknown
      * length may be slower than the service, which is then only awaited from the end of the body on.
      */
-    private record Upload(BodyPublisher body, SilenceLimit silence) implements BodyPublisher {
+    private record Upload(BodyPublisher body, SilenceLimit silence, CompletableFuture<?> failed) implements BodyPublisher {
 
         @Override
         public long contentLength() {
@@ -162,6 +168,8 @@ final class SilenceLimit {
             body.subscribe(new Subscriber<>() {
                 @Override
                 public void onSubscribe(Subscription subscription) {
+                    // Over HTTP/2, the client does not tell the body that its request is given up
+                    failed.thenRun(subscription::cancel);
                     subscriber.onSubscribe(subscription);
                 }
 

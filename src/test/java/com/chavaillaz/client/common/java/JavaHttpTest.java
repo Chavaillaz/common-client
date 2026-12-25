@@ -1,6 +1,17 @@
 package com.chavaillaz.client.common.java;
 
 import static com.chavaillaz.client.common.java.JavaHttpUtils.defaultHttpClientBuilder;
+import static com.chavaillaz.client.common.java.JavaHttpUtils.mimeMultipartData;
+import static com.chavaillaz.client.common.java.JavaHttpUtils.multipartWithFiles;
+import static com.chavaillaz.client.common.model.UserApi.URL_AVATAR;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.ok;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.verify;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
@@ -9,18 +20,25 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublisher;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 
+import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.sun.net.httpserver.HttpServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.model.AbstractUserApiTest;
 import com.chavaillaz.client.common.model.UserApi;
 import com.chavaillaz.client.common.security.AnonymousAuthentication;
@@ -45,6 +63,42 @@ class JavaHttpTest extends AbstractUserApiTest {
             }
 
         };
+    }
+
+    @Test
+    @DisplayName("Reads a file each time it sends it, up to the length it had first")
+    void testUploadFileAgain(WireMockRuntimeInfo wiremock, @TempDir Path directory) throws IOException {
+        stubFor(post(URL_AVATAR).willReturn(ok()));
+        Path file = Files.writeString(directory.resolve("avatar.txt"), "Avatar");
+        BodyPublisher body = mimeMultipartData(multipartWithFiles(file.toFile()), "Boundary", UTF_8);
+
+        try (JavaHttpUserApi api = new JavaHttpUserApi(defaultHttpClientBuilder(null).build(),
+                wiremock.getHttpBaseUrl(), new AnonymousAuthentication())) {
+            api.sendAsync(api.requestBuilder(URL_AVATAR).POST(body), Void.class).join();
+            Files.writeString(file, "Update of the avatar");
+            api.sendAsync(api.requestBuilder(URL_AVATAR).POST(body), Void.class).join();
+        }
+
+        verify(1, postRequestedFor(urlEqualTo(URL_AVATAR)).withRequestBody(containing("\r\n\r\nAvatar\r\n--Boundary--")));
+        verify(1, postRequestedFor(urlEqualTo(URL_AVATAR)).withRequestBody(containing("\r\n\r\nUpdate\r\n--Boundary--")));
+    }
+
+    @Test
+    @DisplayName("Fails when a file is shorter than the length declared")
+    void testUploadShortenedFile(WireMockRuntimeInfo wiremock, @TempDir Path directory) throws IOException {
+        stubFor(post(URL_AVATAR).willReturn(ok()));
+        Path file = Files.writeString(directory.resolve("avatar.txt"), "Avatar");
+        BodyPublisher body = mimeMultipartData(multipartWithFiles(file.toFile()), "Boundary", UTF_8);
+        Files.writeString(file, "New");
+
+        try (JavaHttpUserApi api = new JavaHttpUserApi(defaultHttpClientBuilder(null).build(),
+                wiremock.getHttpBaseUrl(), new AnonymousAuthentication())) {
+            assertThat(api.sendAsync(api.requestBuilder(URL_AVATAR).POST(body), Void.class))
+                    .failsWithin(Duration.ofSeconds(20))
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(RequestException.class)
+                    .withStackTraceContaining("EOFException");
+        }
     }
 
     @Test

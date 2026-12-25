@@ -4,7 +4,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.hc.core5.http.ContentType.MULTIPART_FORM_DATA;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -19,6 +18,8 @@ import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.hc.client5.http.async.methods.SimpleHttpRequest;
 import org.apache.hc.client5.http.async.methods.SimpleHttpResponse;
 import org.apache.hc.client5.http.async.methods.SimpleRequestBuilder;
+import org.apache.hc.client5.http.async.methods.SimpleRequestProducer;
+import org.apache.hc.client5.http.async.methods.SimpleResponseConsumer;
 import org.apache.hc.client5.http.cookie.BasicCookieStore;
 import org.apache.hc.client5.http.cookie.CookieStore;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
@@ -27,6 +28,8 @@ import org.apache.hc.client5.http.impl.cookie.BasicClientCookie;
 import org.apache.hc.client5.http.protocol.HttpClientContext;
 import org.apache.hc.core5.http.ConnectionClosedException;
 import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.http.nio.AsyncRequestProducer;
+import org.apache.hc.core5.http.nio.support.BasicRequestProducer;
 import org.apache.hc.core5.http.protocol.HttpContext;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JavaType;
@@ -98,7 +101,7 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
     }
 
     /**
-     * Sends a request and returns an input stream.
+     * Sends a request and returns an input stream. The whole body is held in memory, however long it is.
      *
      * @param requestBuilder The request builder
      * @return A {@link CompletableFuture} with the input stream, empty for a response without body
@@ -119,13 +122,19 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      */
     protected CompletableFuture<SimpleHttpResponse> sendAsyncBase(SimpleRequestBuilder requestBuilder) {
         SimpleHttpRequest request = requestBuilder.build();
+        return execute(request, SimpleRequestProducer.create(request), new CompletableFuture<>());
+    }
+
+    private CompletableFuture<SimpleHttpResponse> execute(SimpleHttpRequest request, AsyncRequestProducer producer,
+                                                          CompletableFuture<SimpleHttpResponse> exchange) {
         HttpContext context = createContext();
-        CompletableFuture<SimpleHttpResponse> exchange = new CompletableFuture<>();
         exchanges.add(exchange);
-        Future<SimpleHttpResponse> call = client.execute(request, context, new CompletableFutureCallback(request, exchange));
+        Future<SimpleHttpResponse> call = client.execute(producer, SimpleResponseConsumer.create(), context,
+                new CompletableFutureCallback(request, exchange));
         exchange.whenComplete((response, failure) -> {
             exchanges.remove(exchange);
-            if (exchange.isCancelled()) {
+            // Given up by the caller or failed by a file, neither of which the client knows by itself
+            if (failure != null && !call.isDone()) {
                 call.cancel(true);
             }
         });
@@ -157,7 +166,8 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
     }
 
     /**
-     * Sends a multipart request and returns a domain object.
+     * Sends a multipart request and returns a domain object. The files of
+     * {@link ApacheHttpUtils#multipartWithFiles(File...)} are read while it is sent, any other part is held in memory.
      *
      * @param requestBuilder   The request builder
      * @param multipartBuilder The multipart builder
@@ -167,15 +177,18 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      */
     @SneakyThrows
     protected <T> CompletableFuture<@Nullable T> sendAsync(SimpleRequestBuilder requestBuilder, MultipartEntityBuilder multipartBuilder, Class<T> returnType) {
-        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        MultipartContent content = new MultipartContent();
         String boundary = RandomStringUtils.insecure().nextAlphanumeric(16);
         multipartBuilder.setBoundary(boundary);
         try (HttpEntity entity = multipartBuilder.build()) {
-            entity.writeTo(outputStream);
+            entity.writeTo(content);
         }
-        requestBuilder.setHeader(HEADER_CONTENT_TYPE, MULTIPART_FORM_DATA.getMimeType() + "; boundary=" + boundary)
-                .setBody(outputStream.toByteArray(), MULTIPART_FORM_DATA);
-        return sendAsync(requestBuilder, returnType);
+        SimpleHttpRequest request = requestBuilder
+                .setHeader(HEADER_CONTENT_TYPE, MULTIPART_FORM_DATA.getMimeType() + "; boundary=" + boundary)
+                .build();
+        CompletableFuture<SimpleHttpResponse> exchange = new CompletableFuture<>();
+        AsyncRequestProducer producer = new BasicRequestProducer(request, new MultipartProducer(content, exchange));
+        return read(execute(request, producer, exchange), response -> deserialize(response.getBodyText(), objectMapper.constructType(returnType)));
     }
 
     /**

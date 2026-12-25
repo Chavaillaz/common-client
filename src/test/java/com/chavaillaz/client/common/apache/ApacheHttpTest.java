@@ -1,28 +1,38 @@
 package com.chavaillaz.client.common.apache;
 
 import static com.chavaillaz.client.common.apache.ApacheHttpUtils.defaultHttpClientBuilder;
+import static com.chavaillaz.client.common.apache.ApacheHttpUtils.multipartWithFiles;
+import static com.chavaillaz.client.common.model.UserApi.URL_AVATAR;
 import static com.chavaillaz.client.common.model.UserApi.URL_USER;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.notFound;
+import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.http.Fault.CONNECTION_RESET_BY_PEER;
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.util.concurrent.CompletableFuture.supplyAsync;
+import static org.apache.hc.client5.http.async.methods.SimpleRequestBuilder.put;
 import static org.apache.hc.core5.http2.H2Error.INTERNAL_ERROR;
 import static org.apache.hc.core5.http2.HttpVersionPolicy.FORCE_HTTP_2;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Scanner;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -51,6 +61,7 @@ import org.apache.hc.core5.util.Timeout;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
@@ -90,6 +101,50 @@ class ApacheHttpTest extends AbstractUserApiTest {
                     .withThrowableOfType(ExecutionException.class)
                     .withCauseInstanceOf(ResponseException.class)
                     .withMessageEndingWith("GET " + wiremock.getHttpBaseUrl() + "/user?name=chuck|norris");
+        }
+    }
+
+    @Test
+    @DisplayName("Reads a file again when the request sending it is repeated")
+    void testRepeatedUpload(@TempDir Path directory) throws IOException {
+        Path file = Files.writeString(directory.resolve("avatar.txt"), "Avatar");
+
+        try (ServerSocket service = new ServerSocket(0);
+             ApacheHttpUserApi api = new ApacheHttpUserApi(defaultHttpClientBuilder(null).build(),
+                     "http://localhost:" + service.getLocalPort(), new AnonymousAuthentication())) {
+            service.setSoTimeout(20_000);
+            CompletableFuture<?> upload = api.sendAsync(api.requestBuilder(put(), URL_AVATAR), multipartWithFiles(file.toFile()), Void.class);
+            try (Socket connection = service.accept()) {
+                connection.setSoTimeout(20_000);
+                connection.getInputStream().read();
+                Files.move(Files.writeString(directory.resolve("new.txt"), "Update"), file, ATOMIC_MOVE);
+                connection.setSoLinger(true, 0);
+            }
+            try (Socket connection = service.accept();
+                 Scanner request = new Scanner(connection.getInputStream()).useDelimiter("--\r\n")) {
+                connection.setSoTimeout(20_000);
+                assertThat(request.next()).contains("Content-Length: ").contains("\r\n\r\nUpdate\r\n");
+                connection.getOutputStream().write("HTTP/1.1 204 No Content\r\n\r\n".getBytes());
+
+                assertThat(upload).succeedsWithin(Duration.ofSeconds(30));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Fails when a file is shorter than the length declared")
+    void testShortenedUpload(WireMockRuntimeInfo wiremock, @TempDir Path directory) throws IOException {
+        stubFor(post(URL_AVATAR).willReturn(ok()));
+        Path file = Files.writeString(directory.resolve("avatar.txt"), "Avatar");
+
+        try (UserApi api = new ApacheHttpUserApi(defaultHttpClientBuilder(null)
+                .addRequestInterceptorFirst((request, body, context) -> Files.writeString(file, "New"))
+                .build(), wiremock.getHttpBaseUrl(), new AnonymousAuthentication())) {
+            assertThat(api.uploadAvatar(file.toFile()))
+                    .failsWithin(Duration.ofSeconds(20))
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(RequestException.class)
+                    .withRootCauseInstanceOf(EOFException.class);
         }
     }
 
