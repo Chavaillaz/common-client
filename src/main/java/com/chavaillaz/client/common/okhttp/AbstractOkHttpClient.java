@@ -100,7 +100,8 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      * @return A {@link CompletableFuture} with the deserialized domain object
      */
     protected <T> CompletableFuture<@Nullable T> sendAsync(Request.Builder requestBuilder, JavaType returnType) {
-        return sendAsyncBase(requestBuilder)
+        // The tag has the callback receive the body as well, for the executor not to wait for the service
+        return sendAsyncBase(requestBuilder.build().newBuilder().tag(JavaType.class, returnType))
                 .thenApply(response -> handleResponse(response, returnType));
     }
 
@@ -117,7 +118,8 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
     }
 
     /**
-     * Sends a request and returns the corresponding response.
+     * Sends a request and returns the corresponding response, whose body is still to be received: reading it waits for
+     * the service, and closing it releases the connection.
      *
      * @param requestBuilder The request builder
      * @return A {@link CompletableFuture} with the response
