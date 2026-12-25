@@ -6,6 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublisher;
@@ -50,14 +51,17 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
      *
      * @param url        The URL with possible parameters in it (using braces)
      * @param parameters The parameters value to replace in the URL (in the right order)
-     * @return The request builder having the URL and authentication set
+     * @return The request builder having the URL set, and the authentication if the URL is {@link #isTrusted trusted}
      */
     protected HttpRequest.Builder requestBuilder(String url, Object... parameters) {
+        URI uri = url(url, parameters);
         var builder = HttpRequest.newBuilder()
-                .uri(url(url, parameters))
+                .uri(uri)
                 .header(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
-        getAuthentication().fillHeaders(builder::setHeader);
-        getCookieHeader(getAuthentication()).ifPresent(value -> builder.setHeader(HEADER_COOKIE, value));
+        if (isTrusted(uri)) {
+            getAuthentication().fillHeaders(builder::setHeader);
+            getCookieHeader(getAuthentication()).ifPresent(value -> builder.setHeader(HEADER_COOKIE, value));
+        }
         return builder;
     }
 

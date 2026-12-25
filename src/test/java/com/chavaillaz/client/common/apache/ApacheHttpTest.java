@@ -5,13 +5,17 @@ import static com.chavaillaz.client.common.apache.ApacheHttpUtils.multipartWithF
 import static com.chavaillaz.client.common.model.UserApi.URL_AVATAR;
 import static com.chavaillaz.client.common.model.UserApi.URL_USER;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.notFound;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static com.github.tomakehurst.wiremock.http.Fault.CONNECTION_RESET_BY_PEER;
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
@@ -27,6 +31,7 @@ import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -62,6 +67,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
@@ -88,12 +95,55 @@ class ApacheHttpTest extends AbstractUserApiTest {
         return new ApacheHttpUserApi(client, baseUrl, new AnonymousAuthentication());
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "http://my_service, http://my_service/user",
+            "http://[::1]:8080, http://[::1]:8080/user",
+            "http://users.invalid, http://trusted.invalid/user"
+    })
+    @DisplayName("Sends the cookies of the authentication to every host trusted, whatever its name")
+    void testCookiesOfTrustedHost(String baseUrl, String url, WireMockRuntimeInfo wiremock) throws IOException {
+        // The hosts have no address: only the proxy, which WireMock stands for, answers
+        ProxyConfiguration proxy = ProxyConfiguration.from("localhost", wiremock.getHttpPort());
+
+        try (UserApi api = new ApacheHttpUserApi(defaultHttpClientBuilder(proxy).build(), baseUrl, CREDENTIALS) {
+
+            @Override
+            protected boolean isTrusted(URI url) {
+                return super.isTrusted(url) || "trusted.invalid".equals(url.getHost());
+            }
+
+        }) {
+            assertThat(api.getUserAt(url)).succeedsWithin(Duration.ofSeconds(30));
+        }
+
+        verify(getRequestedFor(urlEqualTo(URL_USER)).withHeader("Cookie", equalTo("session=abc")));
+    }
+
+    @Test
+    @DisplayName("Asks a proxy for a tunnel to an address, without the credentials")
+    void testTunnelToAddress() throws IOException {
+        try (ServerSocket proxy = new ServerSocket(0);
+             UserApi api = newUserApi("https://[::1]", CREDENTIALS, ProxyConfiguration.from("localhost", proxy.getLocalPort()))) {
+            proxy.setSoTimeout(20_000);
+            api.getUser();
+
+            try (Socket connection = proxy.accept();
+                 Scanner request = new Scanner(connection.getInputStream()).useDelimiter("\r\n\r\n")) {
+                connection.setSoTimeout(20_000);
+                assertThat(request.next())
+                        .startsWith("CONNECT [::1]:443 ")
+                        .doesNotContain("Authorization", "X-Api-Key", "Cookie");
+            }
+        }
+    }
+
     @Test
     @DisplayName("Sends a request whose URL java.net.URI refuses, and names it when the service answers with an error")
     void testUrlOutsideJava(WireMockRuntimeInfo wiremock) throws IOException {
-        stubFor(get(urlPathEqualTo(URL_USER)).willReturn(notFound()));
+        stubFor(get(urlPathEqualTo(URL_USER)).withCookie("session", equalTo("abc")).willReturn(notFound()));
 
-        try (ApacheHttpUserApi api = new ApacheHttpUserApi(defaultHttpClientBuilder(null).build(), wiremock.getHttpBaseUrl(), new AnonymousAuthentication())) {
+        try (ApacheHttpUserApi api = new ApacheHttpUserApi(defaultHttpClientBuilder(null).build(), wiremock.getHttpBaseUrl(), CREDENTIALS)) {
             SimpleRequestBuilder request = api.requestBuilder(SimpleRequestBuilder.get(), URL_USER).setPath(URL_USER + "?name=chuck|norris");
 
             assertThat(api.sendAsync(request, User.class))

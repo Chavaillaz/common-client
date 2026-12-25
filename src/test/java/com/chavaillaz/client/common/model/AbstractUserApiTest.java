@@ -52,6 +52,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import com.sun.net.httpserver.HttpHandler;
@@ -60,6 +61,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -79,6 +81,18 @@ import com.chavaillaz.client.common.utility.ProxyConfiguration;
 public abstract class AbstractUserApiTest {
 
     private static final byte[] AVATAR = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xFF};
+
+    /**
+     * Credentials in each of the places an authentication has for them.
+     */
+    protected static final Authentication CREDENTIALS =
+            newAuthentication(Map.of("Authorization", "Bearer token", "X-Api-Key", "key"), Map.of("session", "abc"));
+
+    /**
+     * Another service, on another port of the same host.
+     */
+    @RegisterExtension
+    protected static final WireMockExtension otherService = WireMockExtension.newInstance().build();
 
     /**
      * Creates the API of users calling the service through the client tested.
@@ -106,6 +120,29 @@ public abstract class AbstractUserApiTest {
      */
     protected boolean canAbort() {
         return true;
+    }
+
+    /**
+     * Creates an authentication filling the headers and the cookies given.
+     *
+     * @param headers The headers, with their value
+     * @param cookies The cookies, with their value
+     * @return The authentication
+     */
+    protected static Authentication newAuthentication(Map<String, String> headers, Map<String, String> cookies) {
+        return new Authentication() {
+
+            @Override
+            public void fillHeaders(BiConsumer<String, String> addHeader) {
+                headers.forEach(addHeader);
+            }
+
+            @Override
+            public void fillCookies(BiConsumer<String, String> addCookie) {
+                cookies.forEach(addCookie);
+            }
+
+        };
     }
 
     @BeforeEach
@@ -384,6 +421,30 @@ public abstract class AbstractUserApiTest {
                     .extracting(User::getUsername)
                     .isEqualTo("Cookie");
         }
+    }
+
+    @Test
+    @DisplayName("Sends the credentials with the whole URL of the service, but not with the one of another service")
+    void testCredentialsOfFullUrl(WireMockRuntimeInfo wiremock) throws IOException {
+        otherService.stubFor(get(URL_USER).willReturn(okJson("{\"username\": \"Other\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), CREDENTIALS, null)) {
+            assertThat(api.getUserAt(wiremock.getHttpBaseUrl() + URL_USER).join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("WireMock");
+            assertThat(api.getUserAt(otherService.baseUrl() + URL_USER).join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Other");
+        }
+
+        verify(getRequestedFor(urlEqualTo(URL_USER))
+                .withHeader("Authorization", equalTo("Bearer token"))
+                .withHeader("X-Api-Key", equalTo("key"))
+                .withHeader("Cookie", equalTo("session=abc")));
+        otherService.verify(getRequestedFor(urlEqualTo(URL_USER))
+                .withoutHeader("Authorization")
+                .withoutHeader("X-Api-Key")
+                .withoutHeader("Cookie"));
     }
 
     @Test

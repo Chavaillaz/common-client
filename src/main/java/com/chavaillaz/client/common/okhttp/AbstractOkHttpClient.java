@@ -6,6 +6,7 @@ import static org.apache.commons.lang3.StringUtils.EMPTY;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.util.concurrent.CompletableFuture;
 
 import okhttp3.Call;
@@ -50,14 +51,17 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      *
      * @param url        The URL with possible parameters in it (using braces)
      * @param parameters The parameters value to replace in the URL (in the right order)
-     * @return The request builder having the URL and authentication set
+     * @return The request builder having the URL set, and the authentication if the URL is {@link #isTrusted trusted}
      */
     protected Request.Builder requestBuilder(String url, Object... parameters) {
+        URI uri = url(url, parameters);
         var requestBuilder = new Request.Builder()
-                .url(url(url, parameters).toString())
+                .url(uri.toString())
                 .header(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
-        getAuthentication().fillHeaders(requestBuilder::header);
-        getCookieHeader(getAuthentication()).ifPresent(value -> requestBuilder.header(HEADER_COOKIE, value));
+        if (isTrusted(uri)) {
+            getAuthentication().fillHeaders(requestBuilder::header);
+            getCookieHeader(getAuthentication()).ifPresent(value -> requestBuilder.header(HEADER_COOKIE, value));
+        }
         return requestBuilder;
     }
 

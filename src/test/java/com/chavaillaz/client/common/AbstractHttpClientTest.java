@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import java.io.Closeable;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Collection;
@@ -112,6 +113,51 @@ class AbstractHttpClientTest {
     @DisplayName("Encodes in UTF-8 what the base URL and a path have outside ASCII, but for the name of a host")
     void testUrlOutsideAscii(String baseUrl, String path, String url) {
         assertThat(newClient(baseUrl).url(path)).hasToString(url);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://service.corp, http://service.corp/users",
+            "http://service.corp, HTTP://Service.Corp:80/users",
+            "http://service.corp:80/api, http://service.corp/users",
+            "https://service.corp/api, https://service.corp:443/users",
+            "http://service.corp:8080, http://user:password@service.corp:8080/users",
+            "http://user@service.corp, http://service.corp:/users",
+            "http://my_service:8080, http://my_service:8080/users",
+            "http://my_service, http://user@my_service:80/users",
+            "http://[::1]:8080, http://[::1]:8080/users",
+            "https://[::1], https://[::1]:443/users",
+            "http://service.corp, https://service.corp/users",
+            "http://service.corp:8080, https://service.corp:8443/users",
+            "http://my_service:8080, https://my_service/users",
+            "http://[::1]:8080, https://[::1]:8443/users"
+    })
+    @DisplayName("Trusts the URL having the scheme, the host and the port of the service, or its host over HTTPS")
+    void testTrustedUrl(String baseUrl, URI url) {
+        assertThat(newClient(baseUrl).isTrusted(url)).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://service.corp, http://other.corp/users",
+            "http://service.corp, http://service.corp.other/users",
+            "http://service.corp, http://service.corp@other.corp/users",
+            "http://service.corp, http://service.corp:80@other.corp/users",
+            "http://service.corp, http://service.corp:8080/users",
+            "http://service.corp:8080, http://service.corp/users",
+            "http://service.corp, https://other.corp/users",
+            "https://service.corp, http://service.corp/users",
+            "https://service.corp, https://service.corp:8443/users",
+            "http://my_service, http://your_service/users",
+            "http://my_service:8080, http://my_service:8081/users",
+            "http://my_service, https://your_service/users",
+            "http://[::1]:8080, http://[::1]:8081/users",
+            "http://[::1]:8080, http://[::2]:8080/users",
+            "http://service.corp, /users"
+    })
+    @DisplayName("Trusts no URL of another scheme, host or port")
+    void testUntrustedUrl(String baseUrl, URI url) {
+        assertThat(newClient(baseUrl).isTrusted(url)).isFalse();
     }
 
     @ParameterizedTest(name = "{0}")

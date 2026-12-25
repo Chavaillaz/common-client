@@ -3,11 +3,16 @@ package com.chavaillaz.client.common;
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 import static java.net.URLEncoder.encode;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Locale.ROOT;
 import static java.util.regex.Matcher.quoteReplacement;
 import static java.util.regex.Pattern.CASE_INSENSITIVE;
 import static org.apache.commons.lang3.StringUtils.containsAny;
 import static org.apache.commons.lang3.StringUtils.isBlank;
+import static org.apache.commons.lang3.StringUtils.lowerCase;
 import static org.apache.commons.lang3.StringUtils.stripEnd;
+import static org.apache.commons.lang3.StringUtils.substringAfter;
+import static org.apache.commons.lang3.StringUtils.substringAfterLast;
+import static org.apache.commons.lang3.StringUtils.substringBeforeLast;
 import static tools.jackson.databind.MapperFeature.ACCEPT_CASE_INSENSITIVE_PROPERTIES;
 import static tools.jackson.databind.cfg.DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS;
 
@@ -57,6 +62,8 @@ public abstract class AbstractHttpClient {
 
     // A host is matched to be left as it is: the name of one outside ASCII is encoded in another way
     private static final Pattern HOST_OR_NOT_ASCII = Pattern.compile("(^https?://[^/?#]*)|[^\\p{ASCII}]+", CASE_INSENSITIVE);
+
+    private static final Pattern PORT = Pattern.compile(":\\d+$");
 
     // The number format changes nothing: a template used it to keep the grouping of the default locale out of a number
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\+?)(\\d+)(,number,#)?}");
@@ -128,6 +135,35 @@ public abstract class AbstractHttpClient {
             return baseUrl + path;
         }
         return stripEnd(baseUrl, "/") + (path.startsWith("/") ? path : "/" + path);
+    }
+
+    /**
+     * Tells whether a request to the given URL has the credentials of the authentication. By default, only one to the
+     * service does: the URL has the scheme, the host and the port of the base URL or, where the base URL has HTTP, its
+     * host with HTTPS, whatever the port.
+     * Override this method for a service having another address, such as the one it writes in the URLs it answers with.
+     *
+     * @param url The URL of the request
+     * @return {@code true} if the request has the credentials, {@code false} if it goes without them
+     */
+    protected boolean isTrusted(URI url) {
+        String origin = origin(url);
+        String service = origin(URI.create(this.baseUrl));
+        return origin.equals(service)
+                || origin.startsWith("https:") && service.startsWith("http:") && host(origin).equals(host(service));
+    }
+
+    private static String origin(URI url) {
+        // From the authority, as java.net.URI gives neither the host nor the port of a name such as my_service
+        String authority = substringAfterLast("@" + url.getRawAuthority(), "@");
+        if (!PORT.matcher(authority).find()) {
+            authority = stripEnd(authority, ":") + ("https".equalsIgnoreCase(url.getScheme()) ? ":443" : ":80");
+        }
+        return lowerCase(url.getScheme() + "://" + authority, ROOT);
+    }
+
+    private static String host(String origin) {
+        return substringBeforeLast(substringAfter(origin, "://"), ":");
     }
 
     private static String toText(Object value) {
