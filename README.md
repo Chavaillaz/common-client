@@ -107,7 +107,7 @@ personal access token (classic) with the `read:packages` scope, which goes in th
       [AbstractVertxHttpClient](src/main/java/com/chavaillaz/client/common/vertx/AbstractVertxHttpClient.java)
     - Write the URL of a request with its parameters in braces, such as `/users/{0}`: each value is percent-encoded,
       whatever it holds, unless `{+0}` asks for it as it is, to give several segments of the path or a value already
-      encoded
+      encoded. One slash joins it to the base URL, whether one of them has it, both or none
     - Read a response, when `sendAsync` does not do it for you, with the `read` method rather than `thenApply`: giving up
       the future of the latter would not abort the request
     - Every client reads the files of `multipartWithFiles` while it sends them, rather than holding them in memory. The
@@ -128,6 +128,8 @@ follows, which no compiler tells:
 - **The values of a URL are percent-encoded.** A template giving several segments of the path in one value, or a value
   the application encodes itself, has to ask for it as it is, with `{+0}` instead of `{0}`. An apostrophe is written
   once, no longer doubled.
+- **One slash joins the base URL and a path**, even when both have it, or none. A path which completed the last segment
+  of the base URL, such as `2/users` after `https://host/api/v`, has to give the whole segment.
 - **A request fails once the service is silent for 30 seconds**, as it already did with OkHttp. A slower service needs a
   longer limit:
     - With Java HTTP, the `timeout` of a request, or of all of them in an override of `requestBuilder`; the JDK also
