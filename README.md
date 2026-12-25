@@ -135,9 +135,10 @@ follows, which no compiler tells:
     - With Apache HTTP, the `setSoTimeout` of an `IOReactorConfig` given to the builder of the client, the response
       timeout of a request only replacing it over HTTP/1.1
     - With Vert.x, the `setIdleTimeout` of the options, as does a body given in one buffer which takes longer to send
-- **Java HTTP sends a body beyond 65,535 bytes, or of unknown length, over HTTP/1.1**, as it does not tell when such a
-  body is sent over HTTP/2. A service speaking only HTTP/2 needs requests asking for that `version`, whose limit then
-  includes the whole upload.
+- **Java HTTP sends a request without TLS over HTTP/1.1**, whatever the version of the client, as some services ignore
+  the body of a request offering HTTP/2 there. The same goes for a body beyond 65,535 bytes, or of unknown length, over
+  TLS as well: the client does not tell when it is sent over HTTP/2. An application wanting HTTP/2 all the same has to
+  ask for that `version` in an override of `requestBuilder`, and the limit then includes the whole upload.
 - **A request without response fails with a `RequestException`**, whose cause is the exception of the HTTP client. Java
   HTTP and Vert.x gave that one itself.
 - **The continuations of a future run on the common pool**, as they already did with Java HTTP. The three others ran

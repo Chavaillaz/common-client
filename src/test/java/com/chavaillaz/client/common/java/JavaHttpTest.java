@@ -4,13 +4,17 @@ import static com.chavaillaz.client.common.java.JavaHttpUtils.defaultHttpClientB
 import static com.chavaillaz.client.common.java.JavaHttpUtils.mimeMultipartData;
 import static com.chavaillaz.client.common.java.JavaHttpUtils.multipartWithFiles;
 import static com.chavaillaz.client.common.model.UserApi.URL_AVATAR;
+import static com.chavaillaz.client.common.model.UserApi.URL_USER;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.exactly;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
+import static java.net.http.HttpClient.Version.HTTP_2;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -19,8 +23,10 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublisher;
+import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,6 +69,24 @@ class JavaHttpTest extends AbstractUserApiTest {
             }
 
         };
+    }
+
+    @Test
+    @DisplayName("Offers HTTP/2 without TLS only when the request asks for it")
+    void testVersionWithoutTls(WireMockRuntimeInfo wiremock) {
+        stubFor(post(URL_USER).willReturn(ok()));
+
+        try (JavaHttpUserApi api = new JavaHttpUserApi(defaultHttpClientBuilder(null).version(HTTP_2).build(),
+                wiremock.getHttpBaseUrl(), new AnonymousAuthentication())) {
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(wiremock.getHttpBaseUrl() + URL_USER))
+                    .POST(BodyPublishers.ofString("{}"));
+
+            api.sendAsyncBase(request, BodyHandlers.discarding()).join();
+            verify(exactly(1), postRequestedFor(urlEqualTo(URL_USER)).withoutHeader("Upgrade"));
+
+            api.sendAsyncBase(request.version(HTTP_2), BodyHandlers.discarding()).join();
+            verify(exactly(1), postRequestedFor(urlEqualTo(URL_USER)).withHeader("Upgrade", equalTo("h2c")));
+        }
     }
 
     @Test

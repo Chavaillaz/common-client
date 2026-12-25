@@ -1,6 +1,7 @@
 package com.chavaillaz.client.common.java;
 
 import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
+import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.ByteArrayInputStream;
@@ -134,8 +135,10 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
      * a request without a body together. A stream nobody reads is not limited, nor is a body of unknown length while it
      * is sent: the service may then not be the one awaited.
      * <p>
-     * A body beyond 65,535 bytes or of unknown length goes over HTTP/1.1, unless the request asks for a version itself:
-     * over HTTP/2, the JDK may take all of it in memory at once, and the limit then includes the time to send it.
+     * Unless it asks for a version itself, a request without TLS goes over HTTP/1.1, whatever the version of the client:
+     * for HTTP/2, the JDK offers to upgrade the connection, at which some services ignore the body. The same goes for a
+     * body beyond 65,535 bytes or of unknown length, over TLS as well: over HTTP/2, the JDK may take all of it in
+     * memory at once, and the limit then includes the time to send it.
      *
      * @param requestBuilder The request builder
      * @param bodyHandler    The handler of the response body
@@ -144,7 +147,11 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
      */
     protected <T> CompletableFuture<HttpResponse<T>> sendAsyncBase(HttpRequest.Builder requestBuilder, BodyHandler<T> bodyHandler) {
         HttpRequest request = requestBuilder.build();
-        return receive(SilenceLimit.sendAsync(client, requestBuilder, bodyHandler),
+        HttpRequest.Builder sent = requestBuilder.copy();
+        if (request.version().isEmpty() && "http".equalsIgnoreCase(request.uri().getScheme())) {
+            sent.version(HTTP_1_1);
+        }
+        return receive(SilenceLimit.sendAsync(client, sent, bodyHandler),
                 request.method(), request.uri().toString(), this::checkResponse);
     }
 
