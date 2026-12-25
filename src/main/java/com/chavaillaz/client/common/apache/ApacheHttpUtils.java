@@ -15,11 +15,14 @@ import org.apache.hc.client5.http.cookie.BasicCookieStore;
 import org.apache.hc.client5.http.entity.mime.FileBody;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
 import org.apache.hc.client5.http.impl.ChainElement;
+import org.apache.hc.client5.http.impl.DefaultHttpRequestRetryStrategy;
 import org.apache.hc.client5.http.impl.async.HttpAsyncClientBuilder;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
 import org.apache.hc.core5.http.HttpHost;
+import org.apache.hc.core5.http.HttpResponse;
 import org.apache.hc.core5.http.NameValuePair;
 import org.apache.hc.core5.http.message.BasicNameValuePair;
+import org.apache.hc.core5.http.protocol.HttpContext;
 import org.apache.hc.core5.reactor.IOReactorConfig;
 import org.apache.hc.core5.util.Timeout;
 import org.jspecify.annotations.Nullable;
@@ -39,10 +42,13 @@ public final class ApacheHttpUtils {
      * Creates a new asynchronous Apache HTTP client builder with default configuration (30 seconds timeout).
      * Once connected, the timeout is on the silence of the connection.
      * A request given up is aborted at any time, which a client built otherwise can miss.
+     * A request whose connection is reset is sent once more if its method is idempotent, but not one the service refuses
+     * for the moment (429 or 503), which only the caller knows whether to repeat, and when.
      *
      * @param proxy The proxy configuration
      * @return The corresponding client
      */
+    @SuppressWarnings("deprecation") // The strategy replacing this one is missing before version 5.7
     public static HttpAsyncClientBuilder defaultHttpClientBuilder(@Nullable ProxyConfiguration proxy) {
         return HttpAsyncClientBuilder.create()
                 .setDefaultCookieStore(new BasicCookieStore())
@@ -58,7 +64,15 @@ public final class ApacheHttpUtils {
                 .setIOReactorConfig(IOReactorConfig.custom()
                         .setSoTimeout(Timeout.ofSeconds(30))
                         .build())
-                .addExecInterceptorBefore(ChainElement.PROTOCOL.name(), "cancellation", RequestCancellation::execute);
+                .addExecInterceptorBefore(ChainElement.PROTOCOL.name(), "cancellation", RequestCancellation::execute)
+                .setRetryStrategy(new DefaultHttpRequestRetryStrategy() {
+
+                    @Override
+                    public boolean retryRequest(HttpResponse response, int execCount, HttpContext context) {
+                        return false;
+                    }
+
+                });
     }
 
     /**
