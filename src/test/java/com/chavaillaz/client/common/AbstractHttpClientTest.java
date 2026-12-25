@@ -1,5 +1,6 @@
 package com.chavaillaz.client.common;
 
+import static java.util.concurrent.CompletableFuture.completedFuture;
 import static java.util.concurrent.CompletableFuture.failedFuture;
 import static java.util.function.UnaryOperator.identity;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -9,14 +10,18 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
@@ -219,6 +224,49 @@ class AbstractHttpClientTest {
                 .hasMessage("Service responded with 404: Not Found for GET http://localhost:8080/user")
                 .extracting(ResponseException::getStatusCode, ResponseException::getBody)
                 .containsExactly(404, "Not Found");
+    }
+
+    @Test
+    @DisplayName("Ends a request on the executor, whichever thread the HTTP client answers on")
+    void testReceiveOnExecutor() {
+        Queue<Runnable> tasks = new ArrayDeque<>();
+        AbstractHttpClient client = newClient(tasks::add);
+        CompletableFuture<String> answered = new CompletableFuture<>();
+        CompletableFuture<String> failed = new CompletableFuture<>();
+        List<CompletableFuture<String>> responses = Stream.of(answered, failed)
+                .map(exchange -> client.receive(exchange, "GET", "http://localhost:8080/user", identity()))
+                .toList();
+
+        answered.complete("Answer");
+        failed.completeExceptionally(new IOException("Connection reset"));
+        assertThat(responses).noneMatch(CompletableFuture::isDone);
+
+        tasks.forEach(Runnable::run);
+        assertThat(responses).allMatch(CompletableFuture::isDone);
+    }
+
+    @Test
+    @DisplayName("Fails a request the executor refuses to end")
+    void testReceiveWithoutExecutor() {
+        AbstractHttpClient client = newClient(task -> {
+            throw new RejectedExecutionException();
+        });
+
+        assertThat(client.receive(completedFuture("Answer"), "GET", "http://localhost:8080/user", identity()))
+                .failsWithin(Duration.ZERO)
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(RequestException.class);
+    }
+
+    private static AbstractHttpClient newClient(Executor executor) {
+        return new AbstractHttpClient("http://localhost:8080", new AnonymousAuthentication()) {
+
+            @Override
+            protected Executor executor() {
+                return executor;
+            }
+
+        };
     }
 
     @Test

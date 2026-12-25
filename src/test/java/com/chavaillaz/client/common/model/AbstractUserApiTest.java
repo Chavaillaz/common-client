@@ -22,6 +22,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.concurrent.CompletableFuture.allOf;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
@@ -37,9 +39,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BiConsumer;
+import java.util.stream.Stream;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
@@ -272,6 +276,20 @@ public abstract class AbstractUserApiTest {
                     .withCauseInstanceOf(RequestException.class);
         } finally {
             service.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("Answers a request awaited in the continuation of another one")
+    void testRequestInContinuation(WireMockRuntimeInfo wiremock) throws IOException {
+        // More at once than any client has threads to receive the answers of a service
+        int requests = Runtime.getRuntime().availableProcessors() + 5;
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(allOf(Stream.generate(() -> api.getUser().thenApply(user -> api.getUser().orTimeout(10, SECONDS).join()))
+                    .limit(requests)
+                    .toArray(CompletableFuture[]::new)))
+                    .succeedsWithin(Duration.ofSeconds(30));
         }
     }
 

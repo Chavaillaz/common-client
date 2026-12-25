@@ -89,6 +89,8 @@ personal access token (classic) with the `read:packages` scope, which goes in th
     - Always return completable futures, either `CompletableFuture<YourDomainType>` or `CompletableFuture<Void>`
     - They fail with a [ClientException](src/main/java/com/chavaillaz/client/common/exception/ClientException.java):
       `ResponseException` when the service answers with an error, `RequestException` when it does not answer
+    - Their continuations run on the default executor of `CompletableFuture`, in general the common pool, unless the
+      implementations of the API override the `executor` method to give another one
 - Create the authentication method for your service (in case it does not already exist) by extending
   [Authentication](src/main/java/com/chavaillaz/client/common/security/Authentication.java)
     - Presently, there are token and password authentications available
@@ -129,6 +131,9 @@ follows, which no compiler tells:
   includes the whole upload.
 - **A request without response fails with a `RequestException`**, whose cause is the exception of the HTTP client. Java
   HTTP and Vert.x gave that one itself.
+- **The continuations of a future run on the common pool**, as they already did with Java HTTP. The three others ran
+  them on the thread receiving the answers of the service, which received no other one meanwhile. A continuation that
+  takes long, such as one reading a stream, needs an executor of its own.
 - **Every client sends a form URL-encoded in UTF-8.** Apache HTTP encoded it in ISO-8859-1, and OkHttp sent it as
   `multipart/form-data`: a service reading only that one needs a `MultipartBody` instead of `OkHttpUtils.formData`.
 

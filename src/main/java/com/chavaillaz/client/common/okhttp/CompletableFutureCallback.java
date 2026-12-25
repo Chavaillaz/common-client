@@ -1,16 +1,23 @@
 package com.chavaillaz.client.common.okhttp;
 
+import static com.chavaillaz.client.common.okhttp.OkHttpUtils.getBodyOrError;
+import static org.apache.commons.lang3.StringUtils.EMPTY;
+
 import java.io.IOException;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.Response;
+import okhttp3.ResponseBody;
+import tools.jackson.databind.JavaType;
 
 /**
  * Callback for OkHttp Client in order to transfer state to a {@link CompletableFuture}.
  * It completes with the response whatever its code, and exceptionally if there is none (e.g. connection failure, timeout).
+ * The body is received before for an error, and for a request tagged with the {@link JavaType} it is read as.
  */
 @Slf4j
 public class CompletableFutureCallback implements Callback {
@@ -29,7 +36,20 @@ public class CompletableFutureCallback implements Callback {
     @Override
     public void onResponse(Call call, Response response) {
         log.debug("{} completed: {}", call.request(), response);
-        future.complete(response);
+        try {
+            Response received = response;
+            if (response.code() >= 400) {
+                String error = Objects.toString(getBodyOrError(response), EMPTY);
+                received = response.newBuilder().body(ResponseBody.create(error, null)).build();
+            } else if (call.request().tag(JavaType.class) != null) {
+                response.body().source().request(Long.MAX_VALUE);
+            }
+            future.complete(received);
+        } catch (Throwable e) {
+            // Nothing else ends the future, nor releases the connection
+            response.close();
+            future.completeExceptionally(e);
+        }
     }
 
     @Override

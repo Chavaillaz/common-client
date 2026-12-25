@@ -8,10 +8,17 @@ import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
+import com.sun.net.httpserver.HttpServer;
 import okhttp3.OkHttpClient;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -51,6 +58,45 @@ class OkHttpTest extends AbstractUserApiTest {
                     .withThrowableOfType(ExecutionException.class)
                     .withCauseInstanceOf(ResponseException.class)
                     .withMessageEndingWith("GET " + url);
+        }
+    }
+
+    @Test
+    @DisplayName("Leaves the executor free until the whole answer is there")
+    void testExecutorDuringAnswer() throws Exception {
+        CountDownLatch begun = new CountDownLatch(1);
+        HttpServer service = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        service.createContext("/user", exchange -> {
+            exchange.sendResponseHeaders(200, 100);
+            exchange.getResponseBody().write('{');
+            exchange.getResponseBody().flush();
+            begun.countDown();
+        });
+        service.createContext("/groups", exchange -> {
+            exchange.sendResponseHeaders(200, 2);
+            exchange.getResponseBody().write("{}".getBytes());
+            exchange.close();
+        });
+        service.start();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+
+        String baseUrl = "http://localhost:" + service.getAddress().getPort();
+        try (UserApi api = new OkHttpUserApi(defaultHttpClientBuilder(null).build(), baseUrl, new AnonymousAuthentication()) {
+
+            @Override
+            protected Executor executor() {
+                return executor;
+            }
+
+        }) {
+            CompletableFuture<User> unfinished = api.getUser();
+            begun.await();
+
+            assertThat(api.getGroupUser("Group", 0)).succeedsWithin(Duration.ofSeconds(20));
+            assertThat(unfinished).isNotDone();
+        } finally {
+            service.stop(0);
+            executor.shutdown();
         }
     }
 

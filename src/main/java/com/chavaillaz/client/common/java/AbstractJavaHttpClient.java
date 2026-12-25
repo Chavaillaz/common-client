@@ -17,6 +17,7 @@ import java.net.http.HttpResponse.BodySubscribers;
 import java.net.http.HttpResponse.ResponseInfo;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JavaType;
@@ -146,6 +147,17 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
         HttpRequest request = requestBuilder.build();
         return receive(SilenceLimit.sendAsync(client, requestBuilder, bodyHandler),
                 request.method(), request.uri().toString(), this::checkResponse);
+    }
+
+    /**
+     * Gives the executor on which requests end, which by default leaves them on the thread the Java HTTP client ends
+     * them on: it already is one of the default executor of {@link CompletableFuture}.
+     *
+     * @return The executor
+     */
+    @Override
+    protected Executor executor() {
+        return Runnable::run;
     }
 
     /**

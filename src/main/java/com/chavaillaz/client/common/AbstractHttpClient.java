@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
@@ -219,9 +220,22 @@ public abstract class AbstractHttpClient {
     }
 
     /**
-     * Gives the response of a request once checked, or fails with a {@link ClientException}, whatever the HTTP client
-     * fails with: a {@link RequestException} having it as cause, unless the check throws another one.
-     * An {@link Error} and the cancellation of the exchange stay what they are.
+     * Gives the executor on which requests end: it deserializes their responses, and runs the continuations of the
+     * futures returned. The HTTP client would receive no other response on a thread of its own meanwhile, not even one
+     * that a continuation waits for.
+     * Override this method to give another executor than the default one of {@link CompletableFuture}, in general the
+     * common pool.
+     *
+     * @return The executor
+     */
+    protected Executor executor() {
+        return new CompletableFuture<Void>().defaultExecutor();
+    }
+
+    /**
+     * Gives the response of a request once checked, on {@link #executor()}, or fails with a {@link ClientException},
+     * whatever the HTTP client fails with: a {@link RequestException} having it as cause, unless the check throws
+     * another one. An {@link Error} and the cancellation of the exchange stay what they are.
      *
      * @param exchange The future response of the HTTP client
      * @param method   The request method
@@ -233,7 +247,9 @@ public abstract class AbstractHttpClient {
     protected <T> CompletableFuture<T> receive(CompletableFuture<T> exchange, String method, String url, UnaryOperator<T> check) {
         // Of the same kind as the exchange: cancelling a future of the JDK client, or one derived from it, aborts it
         CompletableFuture<T> result = exchange.newIncompleteFuture();
-        exchange.thenApply(check).whenComplete((response, failure) -> {
+        exchange.whenCompleteAsync((response, failure) -> {
+            // Nothing but leaving the thread of the HTTP client
+        }, executor()).thenApply(check).whenComplete((response, failure) -> {
             if (failure != null) {
                 result.completeExceptionally(failure(method, url, failure));
             } else {
