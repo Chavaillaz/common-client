@@ -48,9 +48,7 @@ import com.chavaillaz.client.common.security.AnonymousAuthentication;
 @DisplayName("AbstractHttpClient")
 class AbstractHttpClientTest {
 
-    private final AbstractHttpClient client = new AbstractHttpClient("http://localhost:8080", new AnonymousAuthentication()) {
-        // Nothing more than what every client has
-    };
+    private final AbstractHttpClient client = newClient("http://localhost:8080");
 
     @Test
     @DisplayName("Prefixes a path with the base URL, replacing its placeholders with the parameters")
@@ -59,11 +57,48 @@ class AbstractHttpClientTest {
                 .hasToString("http://localhost:8080/users/chuck/groups/7");
     }
 
-    @Test
+    @ParameterizedTest
+    @CsvSource({
+            "http://localhost, users/chuck, http://localhost/users/chuck",
+            "http://localhost:8080, users/chuck, http://localhost:8080/users/chuck",
+            "http://localhost:8080/, /users/chuck, http://localhost:8080/users/chuck",
+            "http://localhost:8080/api, users/chuck, http://localhost:8080/api/users/chuck",
+            "http://localhost:8080/api, /users/chuck, http://localhost:8080/api/users/chuck",
+            "http://localhost:8080/api/, users/chuck, http://localhost:8080/api/users/chuck",
+            "http://localhost:8080/api//, /users/chuck, http://localhost:8080/api/users/chuck"
+    })
+    @DisplayName("Joins the base URL and a path by one slash, whether one of them has it, both or none")
+    void testUrlJoinedByOneSlash(String baseUrl, String path, String url) {
+        assertThat(newClient(baseUrl).url(path)).hasToString(url);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://localhost:8080/api, '', http://localhost:8080/api",
+            "http://localhost:8080/api/, '', http://localhost:8080/api/",
+            "http://localhost:8080/api, ?page=2, http://localhost:8080/api?page=2",
+            "http://localhost:8080/api?key=1, &page=2, http://localhost:8080/api?key=1&page=2",
+            "http://localhost:8080/api, /files//report, http://localhost:8080/api/files//report"
+    })
+    @DisplayName("Adds no slash where no path starts, and keeps the ones inside a path")
+    void testUrlWithoutPath(String baseUrl, String path, String url) {
+        assertThat(newClient(baseUrl).url(path)).hasToString(url);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://other.host/users/{0}", "HTTP://other.host:8080/users/{0}"})
     @DisplayName("Keeps a URL with a scheme as it is, but for its placeholders")
-    void testUrlWithScheme() {
-        assertThat(client.url("https://other.host/users/{0}", "chuck"))
-                .hasToString("https://other.host/users/chuck");
+    void testUrlWithScheme(String url) {
+        assertThat(client.url(url, "chuck"))
+                .hasToString(url.replace("{0}", "chuck"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http-hooks/{0}", "https/{0}", "httpd:8080/{0}"})
+    @DisplayName("Prefixes a path which only starts like a scheme with the base URL")
+    void testUrlOfPathLikeScheme(String path) {
+        assertThat(client.url(path, 7))
+                .hasToString("http://localhost:8080/" + path.replace("{0}", "7"));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -306,6 +341,12 @@ class AbstractHttpClientTest {
 
         assertThat(AbstractHttpClient.read(response, content -> Objects.requireNonNull(null))).isCompletedExceptionally();
         assertThat(closed).isTrue();
+    }
+
+    private static AbstractHttpClient newClient(String baseUrl) {
+        return new AbstractHttpClient(baseUrl, new AnonymousAuthentication()) {
+            // Nothing more than what every client has
+        };
     }
 
     private static AbstractHttpClient newClient(Executor executor) {

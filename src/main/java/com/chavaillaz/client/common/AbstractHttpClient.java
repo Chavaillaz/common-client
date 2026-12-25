@@ -4,9 +4,10 @@ import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 import static java.net.URLEncoder.encode;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.regex.Matcher.quoteReplacement;
-import static org.apache.commons.lang3.StringUtils.EMPTY;
+import static java.util.regex.Pattern.CASE_INSENSITIVE;
 import static org.apache.commons.lang3.StringUtils.containsAny;
 import static org.apache.commons.lang3.StringUtils.isBlank;
+import static org.apache.commons.lang3.StringUtils.stripEnd;
 import static tools.jackson.databind.MapperFeature.ACCEPT_CASE_INSENSITIVE_PROPERTIES;
 import static tools.jackson.databind.cfg.DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS;
 
@@ -52,6 +53,8 @@ public abstract class AbstractHttpClient {
     public static final String HEADER_CONTENT_XML = "application/xml";
     public static final String HEADER_CONTENT_FORM = "application/x-www-form-urlencoded";
 
+    private static final Pattern FULL_URL = Pattern.compile("^https?://", CASE_INSENSITIVE);
+
     // The number format changes nothing: a template used it to keep the grouping of the default locale out of a number
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\+?)(\\d+)(,number,#)?}");
 
@@ -82,7 +85,9 @@ public abstract class AbstractHttpClient {
      * A value is percent-encoded, to stay one segment of the path or one value of the query whatever it holds, unless
      * a plus sign precedes its index (like {+0}): it is then taken as it is, to give several segments of the path or a
      * value already encoded.
-     * Note that by giving a full URL (with scheme) it will not add the base URL to it.
+     * One slash joins the base URL and a path, whether one of them has it, both or none.
+     * Note that by giving a full URL (starting with {@code http://} or {@code https://}) it will not add the base URL
+     * to it.
      *
      * @param url        The URL with possible parameters in it (using braces like {0}, {1}, ...)
      * @param parameters The parameters value to replace in the URL (in the right order)
@@ -107,7 +112,15 @@ public abstract class AbstractHttpClient {
             // The encoding of a form, but for the space and the tilde
             return encode(value, UTF_8).replace("+", "%20").replace("%7E", "~");
         });
-        return URI.create((url.startsWith("http") ? EMPTY : this.baseUrl) + path);
+        return URI.create(FULL_URL.matcher(url).find() ? path : join(this.baseUrl, path));
+    }
+
+    private static String join(String baseUrl, String path) {
+        // No path starts there: what is given is nothing, a query, or the rest of the one the base URL has
+        if (path.isEmpty() || path.startsWith("?") || baseUrl.contains("?")) {
+            return baseUrl + path;
+        }
+        return stripEnd(baseUrl, "/") + (path.startsWith("/") ? path : "/" + path);
     }
 
     private static String toText(Object value) {
