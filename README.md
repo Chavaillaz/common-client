@@ -151,8 +151,9 @@ follows, which no compiler tells:
   have to stay until its future ends.
 - **Closing an implementation closes its OkHttp client**, as it already did with Apache HTTP and Vert.x. One shared by
   several implementations, or with the rest of the application, stops working for all of them.
-- **Every client sends a form URL-encoded in UTF-8.** Apache HTTP encoded it in ISO-8859-1, and OkHttp sent it as
-  `multipart/form-data`: a service reading only that one needs a `MultipartBody` instead of `OkHttpUtils.formData`.
+- **Every client sends a form URL-encoded in UTF-8.** Apache HTTP encoded it in ISO-8859-1, as it did with the names
+  of files, and OkHttp sent it as `multipart/form-data`: a service reading only that one needs a `MultipartBody`
+  instead of `OkHttpUtils.formData`.
 
 ## Contributing
 
