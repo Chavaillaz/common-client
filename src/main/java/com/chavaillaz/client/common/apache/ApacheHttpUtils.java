@@ -1,8 +1,11 @@
 package com.chavaillaz.client.common.apache;
 
+import static org.apache.hc.client5.http.entity.mime.HttpMultipartMode.EXTENDED;
 import static org.apache.hc.core5.http.ContentType.DEFAULT_BINARY;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -14,11 +17,17 @@ import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.cookie.BasicCookieStore;
 import org.apache.hc.client5.http.entity.mime.FileBody;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.client5.http.impl.ChainElement;
+import org.apache.hc.client5.http.impl.DefaultHttpRequestRetryStrategy;
+import org.apache.hc.client5.http.impl.DefaultRedirectStrategy;
 import org.apache.hc.client5.http.impl.async.HttpAsyncClientBuilder;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
 import org.apache.hc.core5.http.HttpHost;
+import org.apache.hc.core5.http.HttpRequest;
+import org.apache.hc.core5.http.HttpResponse;
 import org.apache.hc.core5.http.NameValuePair;
 import org.apache.hc.core5.http.message.BasicNameValuePair;
+import org.apache.hc.core5.http.protocol.HttpContext;
 import org.apache.hc.core5.reactor.IOReactorConfig;
 import org.apache.hc.core5.util.Timeout;
 import org.jspecify.annotations.Nullable;
@@ -28,6 +37,7 @@ import com.chavaillaz.client.common.utility.ProxyConfiguration;
 /**
  * Utilities for Apache HTTP Client.
  */
+@SuppressWarnings("exports")
 public final class ApacheHttpUtils {
 
     private ApacheHttpUtils() {
@@ -36,11 +46,15 @@ public final class ApacheHttpUtils {
 
     /**
      * Creates a new asynchronous Apache HTTP client builder with default configuration (30 seconds timeout).
-     * Once connected, the timeout is on the silence of the connection, which requests to a host share over HTTP/2.
+     * Once connected, the timeout is on the silence of the connection.
+     * A request given up is aborted at any time, which a client built otherwise can miss.
+     * A request whose connection is reset is sent once more if its method is idempotent, but not one the service refuses
+     * for the moment (429 or 503), which only the caller knows whether to repeat, and when.
      *
      * @param proxy The proxy configuration
      * @return The corresponding client
      */
+    @SuppressWarnings("deprecation") // The strategy replacing this one is missing before version 5.7
     public static HttpAsyncClientBuilder defaultHttpClientBuilder(@Nullable ProxyConfiguration proxy) {
         return HttpAsyncClientBuilder.create()
                 .setDefaultCookieStore(new BasicCookieStore())
@@ -55,11 +69,31 @@ public final class ApacheHttpUtils {
                 // Not the response timeout of a request: over HTTP/2, it cuts a long upload and misses a silent connection
                 .setIOReactorConfig(IOReactorConfig.custom()
                         .setSoTimeout(Timeout.ofSeconds(30))
-                        .build());
+                        .build())
+                .addExecInterceptorBefore(ChainElement.PROTOCOL.name(), "cancellation", RequestCancellation::execute)
+                .setRedirectStrategy(new DefaultRedirectStrategy() {
+
+                    @Override
+                    public boolean isRedirectAllowed(HttpHost current, HttpHost next, HttpRequest redirect, HttpContext context) {
+                        // To another service, it goes on without the credentials for which the default strategy refuses
+                        return context instanceof AbstractApacheHttpClient.QueryContext
+                                || super.isRedirectAllowed(current, next, redirect, context);
+                    }
+
+                })
+                .setRetryStrategy(new DefaultHttpRequestRetryStrategy() {
+
+                    @Override
+                    public boolean retryRequest(HttpResponse response, int execCount, HttpContext context) {
+                        return false;
+                    }
+
+                });
     }
 
     /**
-     * Creates a new multipart entity builder with the given files.
+     * Creates a new multipart entity builder with the given files. A client of this library reads them each time it sends
+     * the request, which fails if one is missing then, or shorter than when the request was made.
      *
      * @param files The list of files to include
      * @return The multipart entity builder
@@ -68,9 +102,21 @@ public final class ApacheHttpUtils {
     public static MultipartEntityBuilder multipartWithFiles(File... files) {
         MultipartEntityBuilder builder = MultipartEntityBuilder.create()
                 .setContentType(DEFAULT_BINARY)
-                .setStrictMode();
+                // With this type, the mode writes the headers of the parts in UTF-8, among them the names of the files
+                .setMode(EXTENDED);
         Stream.of(files)
-                .map(FileBody::new)
+                .map(file -> new FileBody(file) {
+
+                    @Override
+                    public void writeTo(OutputStream output) throws IOException {
+                        if (output instanceof MultipartContent content) {
+                            content.add(file.toPath());
+                        } else {
+                            super.writeTo(output);
+                        }
+                    }
+
+                })
                 .forEach(body -> builder.addPart("file", body));
         return builder;
     }

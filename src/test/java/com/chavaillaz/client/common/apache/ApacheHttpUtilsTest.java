@@ -1,7 +1,13 @@
 package com.chavaillaz.client.common.apache;
 
 import static com.chavaillaz.client.common.apache.ApacheHttpUtils.defaultHttpClientBuilder;
+import static com.chavaillaz.client.common.apache.ApacheHttpUtils.multipartWithFiles;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.apache.hc.core5.http.ContentType.APPLICATION_JSON;
 import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
@@ -26,6 +32,16 @@ class ApacheHttpUtilsTest {
         }
 
         assertThat(context.getEndpointDetails().getSocketTimeout()).isEqualTo(Timeout.ofSeconds(30));
+    }
+
+    @Test
+    @DisplayName("Tells the type of a part added to the files")
+    void testMultipartWithJson() throws IOException {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+
+        multipartWithFiles().addTextBody("user", "{}", APPLICATION_JSON).build().writeTo(body);
+
+        assertThat(body.toString(UTF_8)).contains("Content-Type: application/json");
     }
 
 }

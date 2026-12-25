@@ -9,6 +9,7 @@ import io.vertx.core.buffer.Buffer;
 /**
  * Input stream reading the content of a Vert.x {@link Buffer}.
  */
+@SuppressWarnings("exports")
 public class VertxInputStream extends InputStream {
 
     private final Buffer buffer;

@@ -36,6 +36,14 @@ public interface UserApi extends AutoCloseable {
     CompletableFuture<User> getUser();
 
     /**
+     * Gets the user at a URL the service gave.
+     *
+     * @param url The whole URL of the user
+     * @return A {@link CompletableFuture} with the user
+     */
+    CompletableFuture<User> getUserAt(String url);
+
+    /**
      * Gets the first user of a group, from the given position on.
      *
      * @param group   The name of the group

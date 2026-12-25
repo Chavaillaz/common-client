@@ -4,8 +4,11 @@ import static com.chavaillaz.client.common.model.UserApi.URL_AVATAR;
 import static com.chavaillaz.client.common.model.UserApi.URL_PREFERENCES;
 import static com.chavaillaz.client.common.model.UserApi.URL_USER;
 import static com.chavaillaz.client.common.model.UserApi.stubForUserApi;
+import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
 import static com.github.tomakehurst.wiremock.client.WireMock.aMultipart;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.any;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.binaryEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
@@ -13,47 +16,74 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.findAll;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.noContent;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
+import static com.github.tomakehurst.wiremock.client.WireMock.seeOther;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.temporaryRedirect;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.concurrent.CompletableFuture.allOf;
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.junit.jupiter.api.Named.named;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.URLDecoder;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Scanner;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BiConsumer;
+import java.util.stream.Stream;
 
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
+import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.chavaillaz.client.common.exception.DeserializationException;
+import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.security.AnonymousAuthentication;
 import com.chavaillaz.client.common.security.Authentication;
+import com.chavaillaz.client.common.security.TokenAuthentication;
 import com.chavaillaz.client.common.utility.ProxyConfiguration;
 
 /**
@@ -64,6 +94,18 @@ import com.chavaillaz.client.common.utility.ProxyConfiguration;
 public abstract class AbstractUserApiTest {
 
     private static final byte[] AVATAR = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xFF};
+
+    /**
+     * Credentials in each of the places an authentication has for them.
+     */
+    protected static final Authentication CREDENTIALS =
+            newAuthentication(Map.of("Authorization", "Bearer token", "X-Api-Key", "key"), Map.of("session", "abc"));
+
+    /**
+     * Another service, on another port of the same host.
+     */
+    @RegisterExtension
+    protected static final WireMockExtension otherService = WireMockExtension.newInstance().build();
 
     /**
      * Creates the API of users calling the service through the client tested.
@@ -85,11 +127,44 @@ public abstract class AbstractUserApiTest {
     protected abstract UserApi newUserApi(String baseUrl, Duration limit);
 
     /**
-     * Gives the exception the client fails with when nothing listens at the address of the service.
+     * Creates the API of users for which nobody follows the redirects of the service.
      *
-     * @return The type of the exception
+     * @param baseUrl The base URL of the service
+     * @return The API of users
      */
-    protected abstract Class<? extends Exception> unreachableException();
+    protected abstract UserApi newUserApiWithoutRedirects(String baseUrl);
+
+    /**
+     * Tells whether the client can abort a request under way.
+     *
+     * @return {@code true} if it can, {@code false} if the request goes on
+     */
+    protected boolean canAbort() {
+        return true;
+    }
+
+    /**
+     * Creates an authentication filling the headers and the cookies given.
+     *
+     * @param headers The headers, with their value
+     * @param cookies The cookies, with their value
+     * @return The authentication
+     */
+    protected static Authentication newAuthentication(Map<String, String> headers, Map<String, String> cookies) {
+        return new Authentication() {
+
+            @Override
+            public void fillHeaders(BiConsumer<String, String> addHeader) {
+                headers.forEach(addHeader);
+            }
+
+            @Override
+            public void fillCookies(BiConsumer<String, String> addCookie) {
+                cookies.forEach(addCookie);
+            }
+
+        };
+    }
 
     @BeforeEach
     void setup() {
@@ -116,6 +191,18 @@ public abstract class AbstractUserApiTest {
             assertThat(api.getGroupUser("R&D / Zürich", 1000).join())
                     .extracting(User::getUsername)
                     .isEqualTo("Member");
+        }
+    }
+
+    @Test
+    @DisplayName("Asks for a URL having text outside ASCII in UTF-8")
+    void testUrlOutsideAscii(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(urlEqualTo("/z%C3%BCrich/user")).willReturn(okJson("{\"username\": \"Zoë\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl() + "/zürich", new AnonymousAuthentication(), null)) {
+            assertThat(api.getUser().join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Zoë");
         }
     }
 
@@ -199,6 +286,36 @@ public abstract class AbstractUserApiTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"http://users.invalid", "http://users.invalid:8080"})
+    @DisplayName("Names the request of an error response, by its method and its whole URL")
+    void testErrorResponseRequest(String baseUrl, WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get("/groups/R%26D/user?startAt=10").willReturn(aResponse().withStatus(404).withBody("\"Not Found\"")));
+        ProxyConfiguration proxy = ProxyConfiguration.from("localhost", wiremock.getHttpPort());
+
+        try (UserApi api = newUserApi(baseUrl, new AnonymousAuthentication(), proxy)) {
+            assertThatExceptionOfType(CompletionException.class)
+                    .isThrownBy(() -> api.getGroupUser("R&D", 10).join())
+                    .havingCause()
+                    .withMessage("Service responded with 404: Not Found for GET " + baseUrl + "/groups/R%26D/user?startAt=10");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {429, 503})
+    @DisplayName("Sends a request once when the service refuses it for the moment")
+    void testRefusedRequest(int status, WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(aResponse().withStatus(status).withBody("\"Busy\"")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(api.getUser())
+                    .failsWithin(Duration.ofSeconds(30))
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(ResponseException.class);
+        }
+        verify(1, getRequestedFor(urlEqualTo(URL_USER)));
+    }
+
     @Test
     @DisplayName("Fails with what the client throws when it cannot read an error response")
     void testUnreadableErrorResponse(WireMockRuntimeInfo wiremock) throws IOException {
@@ -223,7 +340,10 @@ public abstract class AbstractUserApiTest {
         try (UserApi api = newUserApi("http://localhost:" + port, new AnonymousAuthentication(), null)) {
             assertThatExceptionOfType(CompletionException.class)
                     .isThrownBy(() -> api.getUser().join())
-                    .withCauseInstanceOf(unreachableException());
+                    .havingCause()
+                    .isInstanceOf(RequestException.class)
+                    .withMessage("Request GET http://localhost:" + port + "/user failed")
+                    .withCauseInstanceOf(ConnectException.class);
         }
     }
 
@@ -245,6 +365,18 @@ public abstract class AbstractUserApiTest {
         });
     }
 
+    @Test
+    @DisplayName("Fails when the service redirects to an address which does not answer")
+    void testSilentRedirect() throws IOException {
+        assertThatSilenceFails(exchange -> {
+            if (URL_USER.equals(exchange.getRequestURI().getPath())) {
+                exchange.getResponseHeaders().set("Location", "/users/1");
+                exchange.sendResponseHeaders(302, -1);
+                exchange.close();
+            }
+        });
+    }
+
     private void assertThatSilenceFails(HttpHandler handler) throws IOException {
         HttpServer service = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         service.createContext("/", handler);
@@ -253,9 +385,102 @@ public abstract class AbstractUserApiTest {
         try (UserApi api = newUserApi("http://localhost:" + service.getAddress().getPort(), Duration.ofMillis(200))) {
             assertThat(api.getUser())
                     .failsWithin(Duration.ofSeconds(30))
-                    .withThrowableOfType(ExecutionException.class);
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(RequestException.class);
         } finally {
             service.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("Closes the connection of a request its caller gives up")
+    void testGivenUpRequest() throws IOException {
+        assumeTrue(canAbort());
+        try (ServerSocket service = new ServerSocket(0);
+             UserApi api = newUserApi("http://localhost:" + service.getLocalPort(), new AnonymousAuthentication(), null)) {
+            service.setSoTimeout(20_000);
+            CompletableFuture<User> user = api.getUser();
+            try (Socket connection = service.accept()) {
+                user.orTimeout(1, MILLISECONDS);
+
+                assertThatClientCloses(connection);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Closes the connection its caller gives up once the service has redirected it")
+    void testGivenUpRedirect() throws IOException {
+        assumeTrue(canAbort());
+        try (ServerSocket service = new ServerSocket(0);
+             UserApi api = newUserApi("http://localhost:" + service.getLocalPort(), new AnonymousAuthentication(), null)) {
+            service.setSoTimeout(20_000);
+            CompletableFuture<User> user = api.getUser();
+            try (Socket redirected = service.accept()) {
+                redirected.getOutputStream().write("HTTP/1.1 302 Found\r\nLocation: /users/1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(UTF_8));
+                try (Socket connection = service.accept()) {
+                    user.orTimeout(1, MILLISECONDS);
+
+                    assertThatClientCloses(connection);
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Leaves the connection of a redirect to the next request when the caller gives up the request redirected")
+    void testGivenUpRedirectToAnotherService() throws IOException {
+        try (ServerSocket service = new ServerSocket(0);
+             ServerSocket other = new ServerSocket(0);
+             UserApi api = newUserApi("http://localhost:" + service.getLocalPort(), new AnonymousAuthentication(), null)) {
+            service.setSoTimeout(20_000);
+            other.setSoTimeout(20_000);
+            CompletableFuture<User> redirected = api.getUser();
+            try (Socket connection = service.accept();
+                 Scanner requests = new Scanner(connection.getInputStream()).useDelimiter("\r\n\r\n")) {
+                connection.setSoTimeout(20_000);
+                requests.next();
+                connection.getOutputStream().write(("HTTP/1.1 302 Found\r\nLocation: http://localhost:" + other.getLocalPort()
+                        + "/users/1\r\nContent-Length: 0\r\n\r\n").getBytes(UTF_8));
+                try (Socket redirect = other.accept()) {
+                    CompletableFuture<User> user = api.getUser();
+                    requests.next();
+
+                    redirected.cancel(true);
+                    if (canAbort()) {
+                        assertThatClientCloses(redirect);
+                    }
+                    connection.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".getBytes(UTF_8));
+
+                    assertThat(user).succeedsWithin(Duration.ofSeconds(20));
+                }
+            }
+        }
+    }
+
+    /**
+     * Fails with a {@link SocketTimeoutException} unless the client closes the connection.
+     */
+    protected static void assertThatClientCloses(Socket connection) throws IOException {
+        connection.setSoTimeout(20_000);
+        try {
+            connection.getInputStream().readAllBytes();
+        } catch (SocketException e) {
+            // Closed as well, by a reset
+        }
+    }
+
+    @Test
+    @DisplayName("Answers a request awaited in the continuation of another one")
+    void testRequestInContinuation(WireMockRuntimeInfo wiremock) throws IOException {
+        // More at once than any client has threads to receive the answers of a service
+        int requests = Runtime.getRuntime().availableProcessors() + 5;
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(allOf(Stream.generate(() -> api.getUser().thenApply(user -> api.getUser().orTimeout(10, SECONDS).join()))
+                    .limit(requests)
+                    .toArray(CompletableFuture[]::new)))
+                    .succeedsWithin(Duration.ofSeconds(30));
         }
     }
 
@@ -279,6 +504,132 @@ public abstract class AbstractUserApiTest {
                     .extracting(User::getUsername)
                     .isEqualTo("Cookie");
         }
+    }
+
+    @Test
+    @DisplayName("Sends the credentials with the whole URL of the service, but not with the one of another service")
+    void testCredentialsOfFullUrl(WireMockRuntimeInfo wiremock) throws IOException {
+        otherService.stubFor(get(URL_USER).willReturn(okJson("{\"username\": \"Other\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), CREDENTIALS, null)) {
+            assertThat(api.getUserAt(wiremock.getHttpBaseUrl() + URL_USER).join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("WireMock");
+            assertThat(api.getUserAt(otherService.baseUrl() + URL_USER).join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Other");
+        }
+
+        verify(getRequestedFor(urlEqualTo(URL_USER))
+                .withHeader("Authorization", equalTo("Bearer token"))
+                .withHeader("X-Api-Key", equalTo("key"))
+                .withHeader("Cookie", equalTo("session=abc")));
+        otherService.verify(getRequestedFor(urlEqualTo(URL_USER))
+                .withoutHeader("Authorization")
+                .withoutHeader("X-Api-Key")
+                .withoutHeader("Cookie"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("credentials")
+    @DisplayName("Keeps the credentials when redirected within the service")
+    void testRedirect(Authentication authentication, WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(temporaryRedirect("/users/1")));
+        stubFor(post(URL_PREFERENCES).willReturn(seeOther("/users/1")));
+        stubFor(get("/users/1").willReturn(okJson("{\"username\": \"Redirected\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), authentication, null)) {
+            assertThat(api.getUser().join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Redirected");
+            api.updatePreferences(Map.of("language", "en")).join();
+        }
+
+        RequestPatternBuilder requests = getRequestedFor(urlEqualTo("/users/1"));
+        headers(authentication).forEach((name, value) -> requests.withHeader(name, equalTo(value)));
+        verify(2, requests);
+    }
+
+    @ParameterizedTest
+    @MethodSource("credentials")
+    @DisplayName("Loses the credentials when redirected to another service, even if this one redirects it back")
+    void testRedirectToAnotherService(Authentication authentication, WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(temporaryRedirect(otherService.baseUrl() + "/users/1")));
+        otherService.stubFor(get("/users/1").willReturn(temporaryRedirect("/users/2")));
+        otherService.stubFor(get("/users/2").willReturn(temporaryRedirect(wiremock.getHttpBaseUrl() + "/users/3")));
+        stubFor(get("/users/3").willReturn(okJson("{\"username\": \"Redirected\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), authentication, null)) {
+            assertThat(api.getUser().join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Redirected");
+        }
+
+        RequestPatternBuilder requests = getRequestedFor(urlPathMatching("/users/."));
+        headers(authentication).forEach((name, value) -> requests.withoutHeader(name));
+        otherService.verify(2, requests);
+        verify(1, requests);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {301, 302, 303, 307, 308})
+    @DisplayName("Fails when what it asks for is at another address, to which nobody follows the redirect")
+    void testRedirectNotFollowed(int status, WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(any(anyUrl()).willReturn(aResponse()
+                .withStatus(status)
+                .withHeader("Location", "http://other.corp/users/1")
+                .withBody("{\"username\": \"Redirect\"}")));
+
+        try (UserApi api = newUserApiWithoutRedirects(wiremock.getHttpBaseUrl())) {
+            assertThatRedirectFails(api.getUser(), status, "GET " + wiremock.getHttpBaseUrl() + URL_USER);
+            assertThatRedirectFails(api.getAvatar(), status, "GET " + wiremock.getHttpBaseUrl() + URL_AVATAR);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {301, 307, 308})
+    @DisplayName("Fails when the service has not done what is asked for, but redirects the request")
+    void testRedirectOfUndoneRequest(int status, WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(delete(URL_USER).willReturn(aResponse().withStatus(status).withHeader("Location", "http://other.corp/users/1")));
+
+        try (UserApi api = newUserApiWithoutRedirects(wiremock.getHttpBaseUrl())) {
+            assertThatRedirectFails(api.deleteUser(), status, "DELETE " + wiremock.getHttpBaseUrl() + URL_USER);
+        }
+    }
+
+    private static void assertThatRedirectFails(CompletableFuture<?> response, int status, String request) {
+        assertThat(response)
+                .failsWithin(Duration.ofSeconds(20))
+                .withThrowableOfType(ExecutionException.class)
+                .havingCause()
+                .isInstanceOf(ResponseException.class)
+                .withMessage("Service responded with " + status + " for " + request + ": redirect to http://other.corp/users/1 not followed");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {302, 303})
+    @DisplayName("Succeeds when the service has done what is asked for, whatever it redirects to")
+    void testRedirectOfDoneRequest(int status, WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(delete(URL_USER).willReturn(aResponse().withStatus(status).withHeader("Location", "http://other.corp/users")));
+
+        try (UserApi api = newUserApiWithoutRedirects(wiremock.getHttpBaseUrl())) {
+            assertThat(api.deleteUser()).succeedsWithin(Duration.ofSeconds(20));
+        }
+    }
+
+    static Stream<Named<Authentication>> credentials() {
+        return Stream.of(
+                named("Token", new TokenAuthentication("token")),
+                named("Header of its own", newAuthentication(Map.of("X-Api-Key", "key"), Map.of())),
+                named("Cookie", newAuthentication(Map.of(), Map.of("session", "abc"))),
+                named("All of them", CREDENTIALS));
+    }
+
+    private static Map<String, String> headers(Authentication authentication) {
+        Map<String, String> headers = new HashMap<>();
+        authentication.fillHeaders(headers::put);
+        getCookieHeader(authentication).ifPresent(value -> headers.put("Cookie", value));
+        return headers;
     }
 
     @Test
@@ -308,6 +659,23 @@ public abstract class AbstractUserApiTest {
                 .withAnyRequestBodyPart(aMultipart()
                         .withName("file")
                         .withBody(equalTo("Avatar"))));
+    }
+
+    @Test
+    @DisplayName("Sends the name of a file in UTF-8")
+    void testUploadNameOutsideAscii(WireMockRuntimeInfo wiremock, @TempDir Path directory) throws IOException {
+        String name = "Zoë 日本.txt";
+        assumeTrue(Charset.forName(System.getProperty("native.encoding")).newEncoder().canEncode(name),
+                "The system cannot have a file of this name");
+        stubFor(post(URL_AVATAR).willReturn(noContent()));
+        File avatar = Files.writeString(directory.resolve(name), "Avatar").toFile();
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            api.uploadAvatar(avatar).join();
+        }
+
+        verify(postRequestedFor(urlEqualTo(URL_AVATAR))
+                .withRequestBody(containing("filename=\"" + name + "\"")));
     }
 
     @Test

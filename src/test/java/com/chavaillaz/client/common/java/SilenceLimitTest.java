@@ -1,6 +1,7 @@
 package com.chavaillaz.client.common.java;
 
 import static java.net.http.HttpClient.Version.HTTP_2;
+import static java.util.concurrent.CompletableFuture.completedFuture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIOException;
 
@@ -26,13 +27,16 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Flow.Subscription;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeoutException;
 
+import io.vertx.core.Vertx;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -257,12 +261,62 @@ class SilenceLimitTest {
     @Test
     @DisplayName("Stops counting for a request the application cancels")
     void testCancel() throws Exception {
-        CompletableFuture<HttpResponse<String>> response = send(client, request(), BodyHandlers.ofString());
+        CompletableFuture<Throwable> givenUp = new CompletableFuture<>();
+        CompletableFuture<HttpResponse<String>> response = send(client, request(), BodyHandlers.ofString(), givenUp);
         try (Socket connection = accept()) {
-            response.cancel(true);
+            givenUp.complete(new CancellationException());
 
             assertThat(timers.take()).succeedsWithin(PATIENCE);
             assertThatIsClosed(connection);
+            assertThat(response)
+                    .failsWithin(PATIENCE)
+                    .withThrowableOfType(ExecutionException.class)
+                    .withCauseInstanceOf(CancellationException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("Sends nothing for a caller who has already given up")
+    void testGivenUpBefore() {
+        assertThat(send(client, request(), BodyHandlers.ofString(), completedFuture(new CancellationException())))
+                .isCompletedExceptionally();
+        assertThat(timers).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Cancels the body of a request the application cancels, as the client does not over HTTP/2")
+    void testCancelOverHttp2() throws Exception {
+        CompletableFuture<@Nullable Void> asked = new CompletableFuture<>();
+        CompletableFuture<@Nullable Void> cancelled = new CompletableFuture<>();
+        BodyPublisher body = BodyPublishers.fromPublisher(subscriber -> subscriber.onSubscribe(new Subscription() {
+
+            @Override
+            public void request(long parts) {
+                asked.complete(null);
+            }
+
+            @Override
+            public void cancel() {
+                cancelled.complete(null);
+            }
+
+        }));
+        Vertx vertx = Vertx.vertx();
+        try {
+            int port = vertx.createHttpServer()
+                    .requestHandler(request -> request.response().end())
+                    .listen(0).toCompletionStage().toCompletableFuture().get().actualPort();
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port)).version(HTTP_2);
+            assertThat(client.send(request.build(), BodyHandlers.discarding()).version()).isEqualTo(HTTP_2);
+
+            CompletableFuture<Throwable> givenUp = new CompletableFuture<>();
+            send(client, request.POST(body), BodyHandlers.discarding(), givenUp);
+            asked.join();
+            givenUp.complete(new CancellationException());
+
+            assertThat(cancelled).succeedsWithin(PATIENCE);
+        } finally {
+            vertx.close();
         }
     }
 
@@ -271,7 +325,12 @@ class SilenceLimitTest {
     }
 
     private <T> CompletableFuture<HttpResponse<T>> send(HttpClient client, HttpRequest.Builder request, BodyHandler<T> handler) {
-        return SilenceLimit.sendAsync(client, request, handler, limit -> {
+        return send(client, request, handler, new CompletableFuture<>());
+    }
+
+    private <T> CompletableFuture<HttpResponse<T>> send(HttpClient client, HttpRequest.Builder request, BodyHandler<T> handler,
+                                                        CompletableFuture<Throwable> givenUp) {
+        return SilenceLimit.sendAsync(client, request, handler, givenUp, limit -> {
             Timer timer = new Timer(limit);
             timers.add(timer);
             return timer;

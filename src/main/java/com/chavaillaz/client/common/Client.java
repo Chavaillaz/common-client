@@ -1,5 +1,7 @@
 package com.chavaillaz.client.common;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Base client having methods to set up proxy and authentication.
  *
@@ -19,10 +21,11 @@ public interface Client<I> {
     /**
      * Sets the proxy to use for all requests to the API.
      *
-     * @param url The proxy URL
+     * @param url The proxy URL, such as {@code http://proxy.mycompany.com:3128}, or a {@code null} or blank one for none
      * @return The current client instance
+     * @throws IllegalArgumentException If the URL is not one of a proxy, or has a user name, which is not supported
      */
-    I withProxy(String url);
+    I withProxy(@Nullable String url);
 
     /**
      * Uses the anonymous access if available for all requests to the API.

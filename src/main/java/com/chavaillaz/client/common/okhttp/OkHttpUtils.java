@@ -27,6 +27,7 @@ import com.chavaillaz.client.common.utility.ProxyConfiguration;
 /**
  * Utilities for OkHttp Client.
  */
+@SuppressWarnings("exports")
 public final class OkHttpUtils {
 
     private OkHttpUtils() {

@@ -1,12 +1,15 @@
 package com.chavaillaz.client.common.okhttp;
 
+import static com.chavaillaz.client.common.okhttp.OkHttpUtils.getBodyOrError;
 import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.util.concurrent.CompletableFuture;
 
-import lombok.SneakyThrows;
+import okhttp3.Call;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -17,11 +20,13 @@ import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JavaType;
 
 import com.chavaillaz.client.common.AbstractHttpClient;
+import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.security.Authentication;
 
 /**
  * Abstract class implementing common parts for OkHttp.
  */
+@SuppressWarnings("exports")
 public abstract class AbstractOkHttpClient extends AbstractHttpClient implements AutoCloseable {
 
     public static final RequestBody EMPTY_BODY = RequestBody.create(EMPTY, null);
@@ -31,15 +36,45 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
     protected final OkHttpClient client;
 
     /**
-     * Creates a new abstract client based on OkHttp client.
+     * Creates a new abstract client based on OkHttp client. It uses one built from it, sharing its connections and its
+     * threads, which leaves the credentials out of a redirect to another service.
      *
      * @param client         The OkHttp client to use
      * @param baseUrl        The base URL of service API
      * @param authentication The authentication information
      */
+    @SuppressWarnings("this-escape")
     protected AbstractOkHttpClient(OkHttpClient client, String baseUrl, Authentication authentication) {
         super(baseUrl, authentication);
-        this.client = client;
+        OkHttpClient.Builder builder = client.newBuilder()
+                // Added last, to see the URL and the headers the interceptors of the application chose
+                .addInterceptor(chain -> chain.proceed(withCredentials(chain.request())));
+        // Put first, for the interceptors of the application to have the last word
+        builder.networkInterceptors().add(0, chain -> chain.proceed(redirected(chain.request())));
+        this.client = builder.build();
+    }
+
+    private Request withCredentials(Request request) {
+        SentCredentials credentials = new SentCredentials(uri(request), request::header);
+        return request.newBuilder().tag(SentCredentials.class, credentials).build();
+    }
+
+    private Request redirected(Request request) {
+        SentCredentials credentials = request.tag(SentCredentials.class);
+        if (credentials == null) {
+            // An authenticator of the application wrote the request anew
+            return request;
+        }
+        Request.Builder builder = request.newBuilder();
+        credentials.follow(uri(request), request::header, builder::header, builder::removeHeader);
+        return builder.build();
+    }
+
+    /**
+     * Gives the URL of a request without its fragment, which stays here and in which java.net.URI refuses some spaces.
+     */
+    private static URI uri(Request request) {
+        return request.url().newBuilder().fragment(null).build().uri();
     }
 
     /**
@@ -47,14 +82,17 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      *
      * @param url        The URL with possible parameters in it (using braces)
      * @param parameters The parameters value to replace in the URL (in the right order)
-     * @return The request builder having the URL and authentication set
+     * @return The request builder having the URL set, and the authentication if the URL is {@link #isTrusted trusted}
      */
     protected Request.Builder requestBuilder(String url, Object... parameters) {
+        URI uri = url(url, parameters);
         var requestBuilder = new Request.Builder()
-                .url(url(url, parameters).toString())
+                .url(uri.toString())
                 .header(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
-        getAuthentication().fillHeaders(requestBuilder::header);
-        getCookieHeader(getAuthentication()).ifPresent(value -> requestBuilder.header(HEADER_COOKIE, value));
+        if (isTrusted(uri)) {
+            fillHeaders(requestBuilder::header);
+            getCookieHeader(getAuthentication()).ifPresent(value -> requestBuilder.header(HEADER_COOKIE, value));
+        }
         return requestBuilder;
     }
 
@@ -98,8 +136,9 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      * @return A {@link CompletableFuture} with the deserialized domain object
      */
     protected <T> CompletableFuture<@Nullable T> sendAsync(Request.Builder requestBuilder, JavaType returnType) {
-        return sendAsyncBase(requestBuilder)
-                .thenApply(response -> handleResponse(response, returnType));
+        // The tag has the callback receive the body as well, for the executor not to wait for the service
+        return read(sendAsyncBase(requestBuilder.build().newBuilder().tag(JavaType.class, returnType)),
+                response -> handleResponse(checkRedirect(response, returnType.getRawClass()), returnType));
     }
 
     /**
@@ -109,21 +148,48 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      * @return A {@link CompletableFuture} with the input stream
      */
     protected CompletableFuture<InputStream> sendAsync(Request.Builder requestBuilder) {
-        return sendAsyncBase(requestBuilder)
-                .thenApply(Response::body)
-                .thenApply(ResponseBody::byteStream);
+        return read(sendAsyncBase(requestBuilder), response -> checkRedirect(response, InputStream.class).body().byteStream());
     }
 
     /**
-     * Sends a request and returns the corresponding response.
+     * Sends a request and returns the corresponding response, whose body is still to be received: reading it waits for
+     * the service, and closing it releases the connection.
      *
      * @param requestBuilder The request builder
      * @return A {@link CompletableFuture} with the response
      */
     protected CompletableFuture<Response> sendAsyncBase(Request.Builder requestBuilder) {
-        CompletableFuture<Response> completableFuture = new CompletableFuture<>();
-        client.newCall(requestBuilder.build()).enqueue(new CompletableFutureCallback(this, completableFuture));
-        return completableFuture;
+        Request request = requestBuilder.build();
+        CompletableFuture<Response> exchange = new CompletableFuture<>();
+        Call call = client.newCall(request);
+        call.enqueue(new CompletableFutureCallback(exchange));
+        exchange.whenComplete((response, failure) -> {
+            if (exchange.isCancelled()) {
+                call.cancel();
+            }
+        });
+        return receive(exchange, request.method(), url(request), response -> checkResponse(request, response));
+    }
+
+    private Response checkResponse(Request request, Response response) {
+        if (response.code() >= 400) {
+            throw responseException(
+                    request.method(),
+                    url(request),
+                    response.code(),
+                    getBodyOrError(response)
+            );
+        }
+        return checkRedirect(response, Void.class);
+    }
+
+    private static Response checkRedirect(Response response, Class<?> type) {
+        checkRedirect(response.request().method(), url(response.request()), response.code(), response.header(HEADER_LOCATION), type);
+        return response;
+    }
+
+    private static String url(Request request) {
+        return request.url().toString();
     }
 
     /**
@@ -134,17 +200,24 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      * @param <T>      The desired domain object type
      * @return The instance of the given type
      */
-    @SneakyThrows
     protected <T> @Nullable T handleResponse(Response response, JavaType type) {
         // A response without content, such as a 204, has an empty body, from which nothing is deserialized
         try (ResponseBody body = response.body()) {
             return deserialize(body.string(), type);
+        } catch (IOException e) {
+            throw new RequestException(response.request().method(), url(response.request()), e);
         }
     }
 
+    /**
+     * Shuts down the executor of the OkHttp client and closes its connections, for everything else using them as well,
+     * such as a client built from it. The requests under way go on, their connections closing once unused for some
+     * minutes, but those waiting for one of them to end fail, as any later one does.
+     */
     @Override
     public void close() {
-        // OkHttp client does not need to be closed
+        client.dispatcher().executorService().shutdown();
+        client.connectionPool().evictAll();
     }
 
 }

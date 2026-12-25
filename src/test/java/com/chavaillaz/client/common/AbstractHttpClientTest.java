@@ -1,23 +1,47 @@
 package com.chavaillaz.client.common;
 
+import static java.util.concurrent.CompletableFuture.completedFuture;
+import static java.util.concurrent.CompletableFuture.failedFuture;
+import static java.util.function.UnaryOperator.identity;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import java.io.Closeable;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URI;
+import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Queue;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.chavaillaz.client.common.exception.ClientException;
 import com.chavaillaz.client.common.exception.DeserializationException;
+import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.exception.SerializationException;
 import com.chavaillaz.client.common.model.User;
@@ -26,9 +50,7 @@ import com.chavaillaz.client.common.security.AnonymousAuthentication;
 @DisplayName("AbstractHttpClient")
 class AbstractHttpClientTest {
 
-    private final AbstractHttpClient client = new AbstractHttpClient("http://localhost:8080", new AnonymousAuthentication()) {
-        // Nothing more than what every client has
-    };
+    private final AbstractHttpClient client = newClient("http://localhost:8080");
 
     @Test
     @DisplayName("Prefixes a path with the base URL, replacing its placeholders with the parameters")
@@ -37,11 +59,128 @@ class AbstractHttpClientTest {
                 .hasToString("http://localhost:8080/users/chuck/groups/7");
     }
 
-    @Test
+    @ParameterizedTest
+    @CsvSource({
+            "http://localhost, users/chuck, http://localhost/users/chuck",
+            "http://localhost:8080, users/chuck, http://localhost:8080/users/chuck",
+            "http://localhost:8080/, /users/chuck, http://localhost:8080/users/chuck",
+            "http://localhost:8080/api, users/chuck, http://localhost:8080/api/users/chuck",
+            "http://localhost:8080/api, /users/chuck, http://localhost:8080/api/users/chuck",
+            "http://localhost:8080/api/, users/chuck, http://localhost:8080/api/users/chuck",
+            "http://localhost:8080/api//, /users/chuck, http://localhost:8080/api/users/chuck"
+    })
+    @DisplayName("Joins the base URL and a path by one slash, whether one of them has it, both or none")
+    void testUrlJoinedByOneSlash(String baseUrl, String path, String url) {
+        assertThat(newClient(baseUrl).url(path)).hasToString(url);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://localhost:8080/api, '', http://localhost:8080/api",
+            "http://localhost:8080/api/, '', http://localhost:8080/api/",
+            "http://localhost:8080/api, ?page=2, http://localhost:8080/api?page=2",
+            "http://localhost:8080/api?key=1, &page=2, http://localhost:8080/api?key=1&page=2",
+            "http://localhost:8080/api, /files//report, http://localhost:8080/api/files//report"
+    })
+    @DisplayName("Adds no slash where no path starts, and keeps the ones inside a path")
+    void testUrlWithoutPath(String baseUrl, String path, String url) {
+        assertThat(newClient(baseUrl).url(path)).hasToString(url);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://other.host/users/{0}", "HTTP://other.host:8080/users/{0}"})
     @DisplayName("Keeps a URL with a scheme as it is, but for its placeholders")
-    void testUrlWithScheme() {
-        assertThat(client.url("https://other.host/users/{0}", "chuck"))
-                .hasToString("https://other.host/users/chuck");
+    void testUrlWithScheme(String url) {
+        assertThat(client.url(url, "chuck"))
+                .hasToString(url.replace("{0}", "chuck"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http-hooks/{0}", "https/{0}", "httpd:8080/{0}"})
+    @DisplayName("Prefixes a path which only starts like a scheme with the base URL")
+    void testUrlOfPathLikeScheme(String path) {
+        assertThat(client.url(path, 7))
+                .hasToString("http://localhost:8080/" + path.replace("{0}", "7"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://localhost:8080, /cafés?city=Zürich, http://localhost:8080/caf%C3%A9s?city=Z%C3%BCrich",
+            "http://localhost:8080/日本, /😀, http://localhost:8080/%E6%97%A5%E6%9C%AC/%F0%9F%98%80",
+            "http://localhost:8080/, https://other.host/50%25/été, https://other.host/50%25/%C3%A9t%C3%A9",
+            "http://localhost:8080/, /Zoe\u0308, http://localhost:8080/Zoe%CC%88",
+            "http://bücher.example/é, /à, http://bücher.example/%C3%A9/%C3%A0"
+    })
+    @DisplayName("Encodes in UTF-8 what the base URL and a path have outside ASCII, but for the name of a host")
+    void testUrlOutsideAscii(String baseUrl, String path, String url) {
+        assertThat(newClient(baseUrl).url(path)).hasToString(url);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://service.corp, http://service.corp/users",
+            "http://service.corp, HTTP://Service.Corp:80/users",
+            "http://service.corp:80/api, http://service.corp/users",
+            "https://service.corp/api, https://service.corp:443/users",
+            "http://service.corp:8080, http://user:password@service.corp:8080/users",
+            "http://user@service.corp, http://service.corp:/users",
+            "http://my_service:8080, http://my_service:8080/users",
+            "http://my_service, http://user@my_service:80/users",
+            "http://[::1]:8080, http://[::1]:8080/users",
+            "https://[::1], https://[::1]:443/users",
+            "http://service.corp, https://service.corp/users",
+            "http://service.corp:8080, https://service.corp:8443/users",
+            "http://my_service:8080, https://my_service/users",
+            "http://[::1]:8080, https://[::1]:8443/users"
+    })
+    @DisplayName("Trusts the URL having the scheme, the host and the port of the service, or its host over HTTPS")
+    void testTrustedUrl(String baseUrl, URI url) {
+        assertThat(newClient(baseUrl).isTrusted(url)).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://service.corp, http://other.corp/users",
+            "http://service.corp, http://service.corp.other/users",
+            "http://service.corp, http://service.corp@other.corp/users",
+            "http://service.corp, http://service.corp:80@other.corp/users",
+            "http://service.corp, http://service.corp:8080/users",
+            "http://service.corp:8080, http://service.corp/users",
+            "http://service.corp, https://other.corp/users",
+            "https://service.corp, http://service.corp/users",
+            "https://service.corp, https://service.corp:8443/users",
+            "http://my_service, http://your_service/users",
+            "http://my_service:8080, http://my_service:8081/users",
+            "http://my_service, https://your_service/users",
+            "http://[::1]:8080, http://[::1]:8081/users",
+            "http://[::1]:8080, http://[::2]:8080/users",
+            "http://service.corp, /users"
+    })
+    @DisplayName("Trusts no URL of another scheme, host or port")
+    void testUntrustedUrl(String baseUrl, URI url) {
+        assertThat(newClient(baseUrl).isTrusted(url)).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://service/users/1?all=true, 301, /people/1, http://service/people/1",
+            "http://service/users/1?all=true, 302, 2, http://service/users/2",
+            "http://service/users/1?all=true, 303, ?page=2, http://service/users/1?page=2",
+            "http://service/users/1, 307, //other/users, http://other/users",
+            "http://service/users/1, 308, HTTPS://other/users?path=%2F, HTTPS://other/users?path=%2F",
+            "http://my_service:8080/users, 302, /people, http://my_service:8080/people",
+            "http://service, 302, users, http://service/users"
+    })
+    @DisplayName("Finds the address of a redirect, whole or relative to the URL redirected")
+    void testRedirection(URI url, int code, String location, URI expected) {
+        assertThat(AbstractHttpClient.redirection(url, code, location)).contains(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"302,", "302, ''", "302, mailto:chuck@service", "302, ftp://service/users", "302, http://[service", "302, /all users", "300, /users", "304, /users"})
+    @DisplayName("Finds no address in a response that redirects to none, or to none of HTTP")
+    void testNoRedirection(int code, @Nullable String location) {
+        assertThat(AbstractHttpClient.redirection(URI.create("http://service/users/1"), code, location)).isEmpty();
     }
 
     @ParameterizedTest(name = "{0}")
@@ -202,14 +341,134 @@ class AbstractHttpClientTest {
     }
 
     @Test
-    @DisplayName("Creates the exception of an error response, naming the request when given")
+    @DisplayName("Creates the exception of an error response, naming the request")
     void testResponseException() {
-        assertThat(client.responseException(404, "Not Found"))
-                .hasMessage("Service responded with 404: Not Found")
+        assertThat(client.responseException("GET", "http://localhost:8080/user", 404, "Not Found"))
+                .hasMessage("Service responded with 404: Not Found for GET http://localhost:8080/user")
                 .extracting(ResponseException::getStatusCode, ResponseException::getBody)
                 .containsExactly(404, "Not Found");
-        assertThat(client.responseException("GET", "http://localhost:8080/user", 404, "Not Found"))
-                .hasMessage("Service responded with 404: Not Found for GET http://localhost:8080/user");
+    }
+
+    @Test
+    @DisplayName("Ends a request on the executor, whichever thread the HTTP client answers on")
+    void testReceiveOnExecutor() {
+        Queue<Runnable> tasks = new ArrayDeque<>();
+        AbstractHttpClient client = newClient(tasks::add);
+        CompletableFuture<String> answered = new CompletableFuture<>();
+        CompletableFuture<String> failed = new CompletableFuture<>();
+        List<CompletableFuture<String>> responses = Stream.of(answered, failed)
+                .map(exchange -> client.receive(exchange, "GET", "http://localhost:8080/user", identity()))
+                .toList();
+
+        answered.complete("Answer");
+        failed.completeExceptionally(new IOException("Connection reset"));
+        assertThat(responses).noneMatch(CompletableFuture::isDone);
+
+        tasks.forEach(Runnable::run);
+        assertThat(responses).allMatch(CompletableFuture::isDone);
+    }
+
+    @Test
+    @DisplayName("Fails a request the executor refuses to end")
+    void testReceiveWithoutExecutor() {
+        AbstractHttpClient client = newClient(task -> {
+            throw new RejectedExecutionException();
+        });
+
+        assertThat(client.receive(completedFuture("Answer"), "GET", "http://localhost:8080/user", identity()))
+                .failsWithin(Duration.ZERO)
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(RequestException.class);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("waysToGiveUp")
+    @DisplayName("Gives up the exchange once the caller gives up what is read from its response")
+    void testGivenUpExchange(Consumer<CompletableFuture<String>> caller) {
+        CompletableFuture<String> exchange = new CompletableFuture<>();
+        CompletableFuture<String> response = client.receive(exchange, "GET", "http://localhost:8080/user", identity());
+
+        caller.accept(AbstractHttpClient.read(response, identity()));
+
+        assertThat(exchange).isCancelled();
+    }
+
+    static Stream<Named<Consumer<CompletableFuture<String>>>> waysToGiveUp() {
+        return Stream.of(
+                Named.of("cancel", future -> future.cancel(false)),
+                Named.of("orTimeout", future -> future.completeExceptionally(new TimeoutException())),
+                Named.of("completeOnTimeout", future -> future.complete("Default")));
+    }
+
+    @Test
+    @DisplayName("Closes the response of a request given up before the executor ends it")
+    void testGivenUpResponse() {
+        Queue<Runnable> tasks = new ArrayDeque<>();
+        AtomicBoolean closed = new AtomicBoolean();
+        CompletableFuture<Closeable> exchange = new CompletableFuture<>();
+        CompletableFuture<Closeable> response = newClient(tasks::add).receive(exchange, "GET", "http://localhost:8080/user", identity());
+
+        exchange.complete(() -> closed.set(true));
+        response.cancel(false);
+        tasks.forEach(Runnable::run);
+
+        assertThat(closed).isTrue();
+    }
+
+    @Test
+    @DisplayName("Closes the response that cannot be read")
+    void testUnreadableResponse() {
+        AtomicBoolean closed = new AtomicBoolean();
+        CompletableFuture<Closeable> response = completedFuture(() -> closed.set(true));
+
+        assertThat(AbstractHttpClient.read(response, content -> Objects.requireNonNull(null))).isCompletedExceptionally();
+        assertThat(closed).isTrue();
+    }
+
+    private static AbstractHttpClient newClient(String baseUrl) {
+        return new AbstractHttpClient(baseUrl, new AnonymousAuthentication()) {
+            // Nothing more than what every client has
+        };
+    }
+
+    private static AbstractHttpClient newClient(Executor executor) {
+        return new AbstractHttpClient("http://localhost:8080", new AnonymousAuthentication()) {
+
+            @Override
+            protected Executor executor() {
+                return executor;
+            }
+
+        };
+    }
+
+    @Test
+    @DisplayName("Fails with the exception of the HTTP client as cause of one naming the request")
+    void testReceiveFailure() {
+        Exception failure = new IOException("Connection reset");
+
+        assertThat(client.receive(failedFuture(failure), "GET", "http://localhost:8080/user", identity()))
+                .failsWithin(Duration.ofSeconds(30))
+                .withThrowableOfType(ExecutionException.class)
+                .havingCause()
+                .isInstanceOf(RequestException.class)
+                .withMessage("Request GET http://localhost:8080/user failed")
+                .withCause(failure);
+    }
+
+    @ParameterizedTest
+    @MethodSource("failuresToKeep")
+    @DisplayName("Fails with a client exception, an error or a cancellation as it is")
+    void testReceiveFailureToKeep(Throwable failure) {
+        CompletableFuture<?> response = client.receive(failedFuture(failure), "GET", "http://localhost:8080/user", identity());
+
+        assertThat(response.handle((received, thrown) -> thrown))
+                .succeedsWithin(Duration.ofSeconds(30))
+                .isSameAs(failure);
+    }
+
+    static Stream<Throwable> failuresToKeep() {
+        return Stream.of(new ClientException("Unreadable"), new OutOfMemoryError(), new CancellationException());
     }
 
     /**

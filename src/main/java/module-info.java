@@ -13,13 +13,14 @@
  *     <li>{@link com.chavaillaz.client.common.utility}: the proxy configuration, and helpers of the clients</li>
  * </ul>
  * Apache HttpClient 5, OkHttp and Vert.x are optional, the application bringing the one it calls the service
- * through: they are required statically, and transitively, the base of a client exposing them. OkHttp and Vert.x
- * declare their modules, but Apache HttpClient 5 declares none: its jars, httpclient5 and httpcore5, are required by
- * the automatic module names they give, and the warnings of javac against requiring such automatic modules,
- * transitively too, are suppressed, Apache HttpClient 5 offering no other module to require. Lombok generates code
- * at compile time only.
+ * through: they are required statically, but not transitively, or a module built on this one would need all of them to
+ * compile. It requires the one it calls through itself, as the classes of each expose it, on which the warnings of
+ * javac against exposing a module that is not required transitively are suppressed. OkHttp and Vert.x declare their
+ * modules, but Apache HttpClient 5 declares none: its jars, httpclient5 and httpcore5, are required by the automatic
+ * module names they give, and the warning of javac against requiring such automatic modules is suppressed, Apache
+ * HttpClient 5 offering no other module to require. Lombok generates code at compile time only.
  */
-@SuppressWarnings({"requires-automatic", "requires-transitive-automatic"})
+@SuppressWarnings("requires-automatic")
 module com.chavaillaz.client.common {
 
     requires transitive java.net.http;
@@ -28,12 +29,12 @@ module com.chavaillaz.client.common {
     requires transitive tools.jackson.databind;
     requires org.slf4j;
 
-    requires static transitive io.vertx.core;
-    requires static transitive io.vertx.web.client;
-    requires static transitive io.vertx.web.common;
-    requires static transitive okhttp3;
-    requires static transitive org.apache.httpcomponents.client5.httpclient5;
-    requires static transitive org.apache.httpcomponents.core5.httpcore5;
+    requires static io.vertx.core;
+    requires static io.vertx.web.client;
+    requires static io.vertx.web.common;
+    requires static okhttp3;
+    requires static org.apache.httpcomponents.client5.httpclient5;
+    requires static org.apache.httpcomponents.core5.httpcore5;
     requires static lombok;
 
     exports com.chavaillaz.client.common;

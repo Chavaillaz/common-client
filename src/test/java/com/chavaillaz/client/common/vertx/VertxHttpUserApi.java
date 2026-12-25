@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
+import io.vertx.ext.web.client.HttpRequest;
 import io.vertx.ext.web.client.WebClient;
 import org.jspecify.annotations.Nullable;
 
@@ -28,46 +29,49 @@ public class VertxHttpUserApi extends AbstractVertxHttpClient implements UserApi
 
     @Override
     public CompletableFuture<User> getUser() {
-        return handleAsync(requestBuilder(GET, URL_USER).send(), User.class);
+        return handleAsync(requestBuilder(GET, URL_USER), HttpRequest::send, User.class);
+    }
+
+    @Override
+    public CompletableFuture<User> getUserAt(String url) {
+        return handleAsync(requestBuilder(GET, url), HttpRequest::send, User.class);
     }
 
     @Override
     public CompletableFuture<User> getGroupUser(String group, int startAt) {
-        return handleAsync(requestBuilder(GET, URL_GROUP_USER, group, startAt).send(), User.class);
+        return handleAsync(requestBuilder(GET, URL_GROUP_USER, group, startAt), HttpRequest::send, User.class);
     }
 
     @Override
     public CompletableFuture<InputStream> getAvatar() {
-        return handleAsync(requestBuilder(GET, URL_AVATAR).send());
+        return handleAsync(requestBuilder(GET, URL_AVATAR), HttpRequest::send);
     }
 
     @Override
     public CompletableFuture<User> updateUser(User user) {
-        return handleAsync(requestBuilder(PUT, URL_USER).sendBuffer(body(user)), User.class);
+        return handleAsync(requestBuilder(PUT, URL_USER), request -> request.sendBuffer(body(user)), User.class);
     }
 
     @Override
     public CompletableFuture<Void> deleteUser() {
-        return handleAsync(requestBuilder(DELETE, URL_USER).send(), Void.class);
+        return handleAsync(requestBuilder(DELETE, URL_USER), HttpRequest::send, Void.class);
     }
 
     @Override
     public CompletableFuture<Void> uploadAvatar(File file) {
-        return handleAsync(requestBuilder(POST, URL_AVATAR)
-                .putHeader(HEADER_CONTENT_TYPE, "multipart/form-data")
-                .sendMultipartForm(multipartWithFiles(file)), Void.class);
+        return handleAsync(requestBuilder(POST, URL_AVATAR).putHeader(HEADER_CONTENT_TYPE, "multipart/form-data"),
+                request -> request.sendMultipartForm(multipartWithFiles(file)), Void.class);
     }
 
     @Override
     public CompletableFuture<Void> updatePreferences(Map<Object, Object> preferences) {
-        return handleAsync(requestBuilder(POST, URL_PREFERENCES)
-                .putHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_FORM)
-                .sendForm(formData(preferences)), Void.class);
+        return handleAsync(requestBuilder(POST, URL_PREFERENCES).putHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_FORM),
+                request -> request.sendForm(formData(preferences)), Void.class);
     }
 
     @Override
-    public ResponseException responseException(int code, @Nullable String body) {
-        return super.responseException(code, deserialize(body, String.class));
+    public ResponseException responseException(String method, String url, int code, @Nullable String body) {
+        return super.responseException(method, url, code, deserialize(body, String.class));
     }
 
 }
