@@ -36,7 +36,7 @@ public final class ApacheHttpUtils {
 
     /**
      * Creates a new asynchronous Apache HTTP client builder with default configuration (30 seconds timeout).
-     * Once connected, the timeout is on the silence of the connection, which requests to a host share over HTTP/2.
+     * Once connected, the timeout is on the silence of the connection.
      *
      * @param proxy The proxy configuration
      * @return The corresponding client
