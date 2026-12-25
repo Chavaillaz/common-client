@@ -36,6 +36,7 @@ import org.apache.hc.core5.http.ConnectionClosedException;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.HttpRequest;
+import org.apache.hc.core5.http.MessageHeaders;
 import org.apache.hc.core5.http.nio.AsyncRequestProducer;
 import org.apache.hc.core5.http.nio.support.BasicRequestProducer;
 import org.apache.hc.core5.http.protocol.HttpContext;
@@ -109,7 +110,9 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      * @return A {@link CompletableFuture} with the deserialized domain object
      */
     protected <T> CompletableFuture<@Nullable T> sendAsync(SimpleRequestBuilder requestBuilder, JavaType returnType) {
-        return read(sendAsyncBase(requestBuilder), response -> deserialize(response.getBodyText(), returnType));
+        SimpleHttpRequest request = requestBuilder.build();
+        return read(sendAsyncBase(requestBuilder), response ->
+                deserialize(checkRedirect(request, response, returnType.getRawClass()).getBodyText(), returnType));
     }
 
     /**
@@ -119,9 +122,10 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      * @return A {@link CompletableFuture} with the input stream, empty for a response without body
      */
     protected CompletableFuture<InputStream> sendAsync(SimpleRequestBuilder requestBuilder) {
+        SimpleHttpRequest request = requestBuilder.build();
         return read(sendAsyncBase(requestBuilder), response -> {
             // A response without content, such as a 204, has no body at all rather than an empty one
-            byte[] body = response.getBodyBytes();
+            byte[] body = checkRedirect(request, response, InputStream.class).getBodyBytes();
             return body != null ? new ByteArrayInputStream(body) : InputStream.nullInputStream();
         });
     }
@@ -166,11 +170,16 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
                     response.getBodyText()
             );
         }
+        return checkRedirect(request, response, Void.class);
+    }
+
+    private static SimpleHttpResponse checkRedirect(SimpleHttpRequest request, SimpleHttpResponse response, Class<?> type) {
+        checkRedirect(request.getMethod(), url(request), response.getCode(), getHeader(response, HEADER_LOCATION), type);
         return response;
     }
 
-    private static @Nullable String getHeader(HttpRequest request, String name) {
-        Header header = request.getFirstHeader(name);
+    private static @Nullable String getHeader(MessageHeaders message, String name) {
+        Header header = message.getFirstHeader(name);
         return header != null ? header.getValue() : null;
     }
 
@@ -225,7 +234,8 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
                 .build();
         CompletableFuture<SimpleHttpResponse> exchange = new CompletableFuture<>();
         AsyncRequestProducer producer = new BasicRequestProducer(request, new MultipartProducer(content, exchange));
-        return read(execute(request, producer, exchange), response -> deserialize(response.getBodyText(), objectMapper.constructType(returnType)));
+        return read(execute(request, producer, exchange), response ->
+                deserialize(checkRedirect(request, response, returnType).getBodyText(), objectMapper.constructType(returnType)));
     }
 
     /**

@@ -113,6 +113,11 @@ class ApacheHttpTest extends AbstractUserApiTest {
         return new ApacheHttpUserApi(client, baseUrl, new AnonymousAuthentication());
     }
 
+    @Override
+    protected UserApi newUserApiWithoutRedirects(String baseUrl) {
+        return new ApacheHttpUserApi(defaultHttpClientBuilder(null).disableRedirectHandling().build(), baseUrl, new AnonymousAuthentication());
+    }
+
     @ParameterizedTest
     @CsvSource({
             "http://my_service, http://my_service/user",

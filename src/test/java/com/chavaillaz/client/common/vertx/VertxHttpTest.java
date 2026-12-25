@@ -64,6 +64,12 @@ class VertxHttpTest extends AbstractUserApiTest {
     }
 
     @Override
+    protected UserApi newUserApiWithoutRedirects(String baseUrl) {
+        WebClientOptions options = defaultWebClientOptions(null).setFollowRedirects(false);
+        return new VertxHttpUserApi(WebClient.create(VERTX, options), baseUrl, new AnonymousAuthentication());
+    }
+
+    @Override
     protected boolean canAbort() {
         return false;
     }
