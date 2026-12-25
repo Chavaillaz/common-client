@@ -31,6 +31,7 @@ import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
+import org.apache.hc.client5.http.HttpRoute;
 import org.apache.hc.client5.http.async.AsyncExecChain;
 import org.apache.hc.client5.http.async.methods.SimpleRequestBuilder;
 import org.apache.hc.client5.http.config.TlsConfig;
@@ -47,6 +48,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.model.AbstractUserApiTest;
 import com.chavaillaz.client.common.model.User;
@@ -169,6 +171,28 @@ class ApacheHttpTest extends AbstractUserApiTest {
                         // Sent again
                     }, null));
         }
+    }
+
+    @Test
+    @DisplayName("Fails the requests still waiting for a connection once closed")
+    void testCloseWithWaitingRequest() throws IOException {
+        UserApi api = newUserApi(80, new PoolingAsyncClientConnectionManager() {
+
+            @Override
+            public Future<AsyncConnectionEndpoint> lease(String id, HttpRoute route, Object state, Timeout timeout,
+                                                         FutureCallback<AsyncConnectionEndpoint> callback) {
+                return new CompletableFuture<>();
+            }
+
+        });
+        CompletableFuture<User> user = api.getUser();
+
+        api.close();
+
+        assertThat(user)
+                .failsWithin(Duration.ofSeconds(20))
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(RequestException.class);
     }
 
     /**
