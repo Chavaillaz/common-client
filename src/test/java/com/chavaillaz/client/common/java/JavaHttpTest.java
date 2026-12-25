@@ -72,6 +72,7 @@ import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.model.AbstractUserApiTest;
 import com.chavaillaz.client.common.model.User;
 import com.chavaillaz.client.common.model.UserApi;
+import com.chavaillaz.client.common.model.UserClient;
 import com.chavaillaz.client.common.security.AnonymousAuthentication;
 import com.chavaillaz.client.common.security.Authentication;
 import com.chavaillaz.client.common.utility.ProxyConfiguration;
@@ -195,6 +196,24 @@ class JavaHttpTest extends AbstractUserApiTest {
                     .extracting(HttpResponse::previousResponse, optional(HttpResponse.class))
                     .isPresent();
         }
+    }
+
+    @Test
+    @DisplayName("Calls the service as the client giving the API is told to: by its proxy, with its authentication")
+    void testClient(WireMockRuntimeInfo wiremock) throws IOException {
+        UserClient client = new JavaHttpUserClient("http://users.invalid")
+                .withProxy("localhost", wiremock.getHttpPort())
+                .withTokenAuthentication("token");
+
+        // No address resolves the host of the service: only the proxy, which WireMock stands for, answers
+        try (UserApi api = client.getUserApi()) {
+            assertThat(api.getUser().join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("WireMock");
+            assertThat(client.getUserApi()).isSameAs(api);
+        }
+
+        verify(getRequestedFor(urlEqualTo(URL_USER)).withHeader("Authorization", equalTo("Bearer token")));
     }
 
     @Test

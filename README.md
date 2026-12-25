@@ -85,9 +85,9 @@ personal access token (classic) with the `read:packages` scope, which goes in th
 
 ## Usage
 
-- Create the interfaces corresponding to every API you want to interact with (e.g. `UserApi`)
-    - Make them extend [Client](src/main/java/com/chavaillaz/client/common/Client.java) to have methods to set
-      proxy and authentication information
+- Create the interfaces corresponding to every API you want to interact with, such as
+  [UserApi](src/test/java/com/chavaillaz/client/common/model/UserApi.java) in the tests of this library
+    - Make them extend `AutoCloseable`, as closing one closes the HTTP client behind it
     - Always return completable futures, either `CompletableFuture<YourDomainType>` or `CompletableFuture<Void>`
     - They fail with a [ClientException](src/main/java/com/chavaillaz/client/common/exception/ClientException.java):
       `ResponseException` when the service answers with an error, `RequestException` when it does not answer
@@ -98,7 +98,8 @@ personal access token (classic) with the `read:packages` scope, which goes in th
 - Create the authentication method for your service (in case it does not already exist) by extending
   [Authentication](src/main/java/com/chavaillaz/client/common/security/Authentication.java)
     - Presently, there are token and password authentications available
-- Create an implementation of your interfaces by extending the available abstract classes for each HTTP client
+- Create an implementation of your interfaces by extending the available abstract classes for each HTTP client, such as
+  [JavaHttpUserApi](src/test/java/com/chavaillaz/client/common/java/JavaHttpUserApi.java)
     - For Apache HTTP:
       [AbstractApacheHttpClient](src/main/java/com/chavaillaz/client/common/apache/AbstractApacheHttpClient.java)
     - For Java HTTP:
@@ -128,10 +129,18 @@ personal access token (classic) with the `read:packages` scope, which goes in th
       Apache HTTP and Vert.x
     - Closing one closes the HTTP client it was given, which then works for no other one either, except with Java HTTP,
       whose client needs no closing
-- Create a central client to manage and get other ones by extending
-  [AbstractClient](src/main/java/com/chavaillaz/client/common/AbstractClient.java)
+- Create the interface of a central client to manage and get the APIs, such as
+  [UserClient](src/test/java/com/chavaillaz/client/common/model/UserClient.java)
+    - Make it extend [Client](src/main/java/com/chavaillaz/client/common/Client.java) to have methods to set
+      proxy and authentication information
+- Create an implementation of it for each HTTP client by extending
+  [AbstractClient](src/main/java/com/chavaillaz/client/common/AbstractClient.java), such as
+  [JavaHttpUserClient](src/test/java/com/chavaillaz/client/common/java/JavaHttpUserClient.java)
+    - Build the HTTP client with the `defaultHttpClientBuilder` of `JavaHttpUtils`, `ApacheHttpUtils` or `OkHttpUtils`,
+      or the `defaultWebClientOptions` of `VertxUtils`, which take the proxy. The `Vertx` instance a web client is
+      created with is for the application to close
     - Use [LazyCachedObject](src/main/java/com/chavaillaz/client/common/utility/LazyCachedObject.java) to simplify
-      the cache management of your clients
+      the cache management of your APIs
     - An application gives it the URL of its proxy, if any, such as `http://proxy.mycompany.com:3128`. A user name in it
       is not supported, and only Apache HTTP encrypts the connection to a proxy whose URL starts with `https://`
 
