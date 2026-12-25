@@ -110,6 +110,8 @@ personal access token (classic) with the `read:packages` scope, which goes in th
       encoded
     - Read a response, when `sendAsync` does not do it for you, with the `read` method rather than `thenApply`: giving up
       the future of the latter would not abort the request
+    - Closing one closes the HTTP client it was given, which then works for no other one either, except with Java HTTP,
+      whose client needs no closing
 - Create a central client to manage and get other ones by extending
   [AbstractClient](src/main/java/com/chavaillaz/client/common/AbstractClient.java)
     - Use [LazyCachedObject](src/main/java/com/chavaillaz/client/common/utility/LazyCachedObject.java) to simplify
@@ -140,6 +142,8 @@ follows, which no compiler tells:
   takes long, such as one reading a stream, needs an executor of its own.
 - **Giving up a future aborts its request**, whether by cancelling it or limiting its time with `orTimeout`. Only
   cancelling the one of Java HTTP did. A request to be kept going needs the limit on a copy of its future (`copy()`).
+- **Closing an implementation closes its OkHttp client**, as it already did with Apache HTTP and Vert.x. One shared by
+  several implementations, or with the rest of the application, stops working for all of them.
 - **Every client sends a form URL-encoded in UTF-8.** Apache HTTP encoded it in ISO-8859-1, and OkHttp sent it as
   `multipart/form-data`: a service reading only that one needs a `MultipartBody` instead of `OkHttpUtils.formData`.
 

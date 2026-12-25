@@ -200,6 +200,10 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
         store.addCookie(cookie);
     }
 
+    /**
+     * Closes the Apache HTTP client, for everything else using it as well, waiting up to five seconds for its
+     * connections to close. The requests under way that have not ended by then fail, as any later one does.
+     */
     @Override
     public void close() throws IOException {
         client.close();

@@ -5,6 +5,7 @@ import static com.chavaillaz.client.common.okhttp.OkHttpUtils.defaultHttpClientB
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.notFound;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
@@ -24,6 +25,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.model.AbstractUserApiTest;
 import com.chavaillaz.client.common.model.User;
@@ -44,6 +46,23 @@ class OkHttpTest extends AbstractUserApiTest {
     protected UserApi newUserApi(String baseUrl, Duration limit) {
         OkHttpClient client = defaultHttpClientBuilder(null).readTimeout(limit).build();
         return new OkHttpUserApi(client, baseUrl, new AnonymousAuthentication());
+    }
+
+    @Test
+    @DisplayName("Ends the threads and the connections of its client once closed")
+    void testClose(WireMockRuntimeInfo wiremock) throws Exception {
+        OkHttpClient client = defaultHttpClientBuilder(null).build();
+        UserApi api = new OkHttpUserApi(client, wiremock.getHttpBaseUrl(), new AnonymousAuthentication());
+        api.getUser().join();
+
+        api.close();
+
+        assertThat(client.dispatcher().executorService().awaitTermination(30, SECONDS)).isTrue();
+        assertThat(client.connectionPool().connectionCount()).isZero();
+        assertThat(api.getUser())
+                .failsWithin(Duration.ofSeconds(30))
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(RequestException.class);
     }
 
     @Test
