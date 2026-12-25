@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.concurrent.CompletableFuture;
 
+import okhttp3.Call;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -101,8 +102,8 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      */
     protected <T> CompletableFuture<@Nullable T> sendAsync(Request.Builder requestBuilder, JavaType returnType) {
         // The tag has the callback receive the body as well, for the executor not to wait for the service
-        return sendAsyncBase(requestBuilder.build().newBuilder().tag(JavaType.class, returnType))
-                .thenApply(response -> handleResponse(response, returnType));
+        return read(sendAsyncBase(requestBuilder.build().newBuilder().tag(JavaType.class, returnType)),
+                response -> handleResponse(response, returnType));
     }
 
     /**
@@ -112,9 +113,7 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      * @return A {@link CompletableFuture} with the input stream
      */
     protected CompletableFuture<InputStream> sendAsync(Request.Builder requestBuilder) {
-        return sendAsyncBase(requestBuilder)
-                .thenApply(Response::body)
-                .thenApply(ResponseBody::byteStream);
+        return read(sendAsyncBase(requestBuilder), response -> response.body().byteStream());
     }
 
     /**
@@ -127,7 +126,13 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
     protected CompletableFuture<Response> sendAsyncBase(Request.Builder requestBuilder) {
         Request request = requestBuilder.build();
         CompletableFuture<Response> exchange = new CompletableFuture<>();
-        client.newCall(request).enqueue(new CompletableFutureCallback(exchange));
+        Call call = client.newCall(request);
+        call.enqueue(new CompletableFutureCallback(exchange));
+        exchange.whenComplete((response, failure) -> {
+            if (exchange.isCancelled()) {
+                call.cancel();
+            }
+        });
         return receive(exchange, request.method(), url(request), response -> checkResponse(request, response));
     }
 

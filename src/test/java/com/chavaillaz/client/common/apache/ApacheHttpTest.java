@@ -6,28 +6,41 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.notFound;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static java.util.concurrent.CompletableFuture.supplyAsync;
 import static org.apache.hc.core5.http2.H2Error.INTERNAL_ERROR;
 import static org.apache.hc.core5.http2.HttpVersionPolicy.FORCE_HTTP_2;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
+import org.apache.hc.client5.http.async.AsyncExecChain;
 import org.apache.hc.client5.http.async.methods.SimpleRequestBuilder;
 import org.apache.hc.client5.http.config.TlsConfig;
 import org.apache.hc.client5.http.impl.async.CloseableHttpAsyncClient;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManager;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.nio.AsyncConnectionEndpoint;
+import org.apache.hc.core5.concurrent.FutureCallback;
+import org.apache.hc.core5.http.protocol.HttpContext;
+import org.apache.hc.core5.reactor.ConnectionInitiator;
 import org.apache.hc.core5.reactor.IOReactorConfig;
 import org.apache.hc.core5.util.Timeout;
 import org.jspecify.annotations.Nullable;
@@ -97,6 +110,81 @@ class ApacheHttpTest extends AbstractUserApiTest {
         } finally {
             vertx.close();
         }
+    }
+
+    @Test
+    @DisplayName("Aborts a request sent before the client tells of the opening of its connection")
+    void testGivenUpBeforeOpening() throws IOException {
+        CompletableFuture<Void> sent = new CompletableFuture<>();
+        try (ServerSocket service = new ServerSocket(0);
+             UserApi api = newUserApi(service.getLocalPort(), newConnections(connector -> {
+                 Future<AsyncConnectionEndpoint> opening = connector.get();
+                 sent.join();
+                 return opening;
+             }))) {
+            service.setSoTimeout(20_000);
+            CompletableFuture<CompletableFuture<User>> user = supplyAsync(api::getUser);
+            try (Socket connection = service.accept()) {
+                connection.setSoTimeout(20_000);
+                connection.getInputStream().read();
+                sent.complete(null);
+                user.join().cancel(true);
+
+                assertThatClientCloses(connection);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Closes the connection that opens once its request is given up")
+    void testGivenUpDuringOpening() throws IOException {
+        CompletableFuture<Void> givenUp = new CompletableFuture<>();
+        try (ServerSocket service = new ServerSocket(0);
+             UserApi api = newUserApi(service.getLocalPort(), newConnections(connector -> {
+                 givenUp.thenRun(connector::get);
+                 return new CompletableFuture<>();
+             }))) {
+            service.setSoTimeout(20_000);
+            api.getUser().cancel(true);
+            givenUp.complete(null);
+
+            try (Socket connection = service.accept()) {
+                assertThatClientCloses(connection);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Refuses to send a request again once it is given up")
+    void testGivenUpBeforeRepetition() throws IOException {
+        CompletableFuture<AsyncExecChain.Scope> sent = new CompletableFuture<>();
+        try (UserApi api = new ApacheHttpUserApi(defaultHttpClientBuilder(null)
+                .addExecInterceptorFirst("sent", (request, body, scope, chain, callback) -> sent.complete(scope))
+                .build(), "http://localhost", new AnonymousAuthentication())) {
+            api.getUser().cancel(true);
+            AsyncExecChain.Scope scope = sent.join();
+
+            assertThatExceptionOfType(InterruptedIOException.class)
+                    .isThrownBy(() -> RequestCancellation.execute(scope.originalRequest, null, scope, (request, body, again, callback) -> {
+                        // Sent again
+                    }, null));
+        }
+    }
+
+    /**
+     * Creates connections which the given function opens, by the connector it gets.
+     */
+    private static PoolingAsyncClientConnectionManager newConnections(
+            Function<Supplier<Future<AsyncConnectionEndpoint>>, Future<AsyncConnectionEndpoint>> opener) {
+        return new PoolingAsyncClientConnectionManager() {
+
+            @Override
+            public Future<AsyncConnectionEndpoint> connect(AsyncConnectionEndpoint endpoint, ConnectionInitiator initiator, Timeout timeout,
+                                                           Object attachment, HttpContext context, FutureCallback<AsyncConnectionEndpoint> callback) {
+                return opener.apply(() -> super.connect(endpoint, initiator, timeout, attachment, context, callback));
+            }
+
+        };
     }
 
     private static PoolingAsyncClientConnectionManager newHttp2Connections() {

@@ -54,6 +54,11 @@ class VertxHttpTest extends AbstractUserApiTest {
         return new VertxHttpUserApi(WebClient.create(VERTX, options), baseUrl, new AnonymousAuthentication());
     }
 
+    @Override
+    protected boolean canAbort() {
+        return false;
+    }
+
     @Test
     @DisplayName("Fails a request made once closed, rather than throwing")
     void testRequestOnceClosed() throws IOException {

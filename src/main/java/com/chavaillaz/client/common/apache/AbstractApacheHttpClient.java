@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 
 import lombok.SneakyThrows;
 import org.apache.commons.lang3.RandomStringUtils;
@@ -38,7 +39,8 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
     protected final CloseableHttpAsyncClient client;
 
     /**
-     * Creates a new abstract client based on Apache HTTP client.
+     * Creates a new abstract client based on Apache HTTP client. One speaking HTTP/2 alone, which
+     * {@code H2AsyncClientBuilder} gives, closes the connection its requests share once one fails or is given up.
      *
      * @param client         The Apache HTTP client to use
      * @param baseUrl        The base URL of service API
@@ -87,9 +89,7 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      * @return A {@link CompletableFuture} with the deserialized domain object
      */
     protected <T> CompletableFuture<@Nullable T> sendAsync(SimpleRequestBuilder requestBuilder, JavaType returnType) {
-        return sendAsyncBase(requestBuilder)
-                .thenApply(SimpleHttpResponse::getBodyText)
-                .thenApply(body -> deserialize(body, returnType));
+        return read(sendAsyncBase(requestBuilder), response -> deserialize(response.getBodyText(), returnType));
     }
 
     /**
@@ -99,12 +99,11 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      * @return A {@link CompletableFuture} with the input stream, empty for a response without body
      */
     protected CompletableFuture<InputStream> sendAsync(SimpleRequestBuilder requestBuilder) {
-        return sendAsyncBase(requestBuilder)
-                .thenApply(response -> {
-                    // A response without content, such as a 204, has no body at all rather than an empty one
-                    byte[] body = response.getBodyBytes();
-                    return body != null ? new ByteArrayInputStream(body) : InputStream.nullInputStream();
-                });
+        return read(sendAsyncBase(requestBuilder), response -> {
+            // A response without content, such as a 204, has no body at all rather than an empty one
+            byte[] body = response.getBodyBytes();
+            return body != null ? new ByteArrayInputStream(body) : InputStream.nullInputStream();
+        });
     }
 
     /**
@@ -116,7 +115,12 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
     protected CompletableFuture<SimpleHttpResponse> sendAsyncBase(SimpleRequestBuilder requestBuilder) {
         SimpleHttpRequest request = requestBuilder.build();
         CompletableFuture<SimpleHttpResponse> exchange = new CompletableFuture<>();
-        client.execute(request, createContext(), new CompletableFutureCallback(request, exchange));
+        Future<SimpleHttpResponse> call = client.execute(request, createContext(), new CompletableFutureCallback(request, exchange));
+        exchange.whenComplete((response, failure) -> {
+            if (exchange.isCancelled()) {
+                call.cancel(true);
+            }
+        });
         return receive(exchange, request.getMethod(), url(request), response -> checkResponse(request, response));
     }
 
