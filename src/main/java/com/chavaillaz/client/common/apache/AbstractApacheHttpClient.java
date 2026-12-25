@@ -9,7 +9,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 
 import lombok.SneakyThrows;
@@ -23,6 +25,7 @@ import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
 import org.apache.hc.client5.http.impl.async.CloseableHttpAsyncClient;
 import org.apache.hc.client5.http.impl.cookie.BasicClientCookie;
 import org.apache.hc.client5.http.protocol.HttpClientContext;
+import org.apache.hc.core5.http.ConnectionClosedException;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.protocol.HttpContext;
 import org.jspecify.annotations.Nullable;
@@ -37,6 +40,8 @@ import com.chavaillaz.client.common.security.Authentication;
 public abstract class AbstractApacheHttpClient extends AbstractHttpClient implements AutoCloseable {
 
     protected final CloseableHttpAsyncClient client;
+
+    private final Set<CompletableFuture<SimpleHttpResponse>> exchanges = ConcurrentHashMap.newKeySet();
 
     /**
      * Creates a new abstract client based on Apache HTTP client. One speaking HTTP/2 alone, which
@@ -114,9 +119,12 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      */
     protected CompletableFuture<SimpleHttpResponse> sendAsyncBase(SimpleRequestBuilder requestBuilder) {
         SimpleHttpRequest request = requestBuilder.build();
+        HttpContext context = createContext();
         CompletableFuture<SimpleHttpResponse> exchange = new CompletableFuture<>();
-        Future<SimpleHttpResponse> call = client.execute(request, createContext(), new CompletableFutureCallback(request, exchange));
+        exchanges.add(exchange);
+        Future<SimpleHttpResponse> call = client.execute(request, context, new CompletableFutureCallback(request, exchange));
         exchange.whenComplete((response, failure) -> {
+            exchanges.remove(exchange);
             if (exchange.isCancelled()) {
                 call.cancel(true);
             }
@@ -202,11 +210,15 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
 
     /**
      * Closes the Apache HTTP client, for everything else using it as well, waiting up to five seconds for its
-     * connections to close. The requests under way that have not ended by then fail, as any later one does.
+     * connections to close. The requests under way that have not ended by then fail, as do those waiting for a
+     * connection and any later one. If another implementation uses the client too, its requests waiting for a
+     * connection only fail once it is closed as well.
      */
     @Override
     public void close() throws IOException {
         client.close();
+        // The client forgets the requests waiting for a connection, without telling them
+        exchanges.forEach(exchange -> exchange.completeExceptionally(new ConnectionClosedException("Client closed")));
     }
 
 }
