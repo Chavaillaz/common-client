@@ -1,9 +1,15 @@
 package com.chavaillaz.client.common.utility;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("ProxyConfiguration")
 class ProxyConfigurationTest {
@@ -21,11 +27,54 @@ class ProxyConfigurationTest {
         assertThat(proxy.getPort()).isEqualTo(8443);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "http://proxy.mycompany.com, http, proxy.mycompany.com, 80",
+            "https://proxy.mycompany.com/, https, proxy.mycompany.com, 443",
+            "HTTP://proxy.mycompany.com:3128/path, http, proxy.mycompany.com, 3128",
+            "proxy.mycompany.com:3128,, proxy.mycompany.com, 3128",
+            "' http://my_proxy:3128 ', http, my_proxy, 3128",
+            "http://[::1]:3128, http, [::1], 3128",
+            "http://[fe80::1%eth0]:3128, http, [fe80::1%eth0], 3128"
+    })
+    @DisplayName("Completes the URL of a proxy with the port of its scheme, or takes it without scheme")
+    void testFromUrlForms(String url, @Nullable String scheme, String host, int port) {
+        ProxyConfiguration proxy = ProxyConfiguration.from(url);
+
+        assertThat(proxy).isEqualTo(ProxyConfiguration.from(scheme, host, port));
+        assertThat(ProxyConfiguration.from(proxy.getUrl())).isEqualTo(proxy);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " "})
+    @DisplayName("Creates no configuration without a URL")
+    void testFromMissingUrl(@Nullable String url) {
+        assertThat(ProxyConfiguration.from(url)).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Not an URL", "proxy.mycompany.com", "socks5://proxy.mycompany.com:1080", "xhttp://proxy.mycompany.com:3128", "http:/proxy.mycompany.com:3128",
+            "http://proxy.mycompany.com:0", "http://proxy.mycompany.com:65536", "http://proxy.mycompany.com:99999999999", "http://proxy.mycompany.com:port",
+            "http://:3128", "http://::1:3128", "http://"
+    })
+    @DisplayName("Refuses a URL which is not one of a proxy, without repeating it")
+    void testFromWrongUrl(String url) {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> ProxyConfiguration.from(url))
+                .withMessage("Proxy URL not understood: it has to be like http://host:port");
+    }
+
     @Test
-    @DisplayName("Creates no configuration from an invalid URL")
-    void testFromWrongUrl() {
-        ProxyConfiguration proxy = ProxyConfiguration.from("Not an URL");
-        assertThat(proxy).isNull();
+    @DisplayName("Refuses a user name, without repeating its password")
+    void testFromUserName() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> ProxyConfiguration.from("http://chuck:s3cret@proxy.mycompany.com:3128"))
+                .withMessage("Proxy with a user name, which is not supported");
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> ProxyConfiguration.from("chuck:s3cret@proxy.mycompany.com", 3128))
+                .withMessage("Proxy with a user name, which is not supported");
     }
 
     @Test
