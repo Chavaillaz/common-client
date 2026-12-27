@@ -107,4 +107,27 @@ class ProxyConfigurationTest {
         assertThat(proxy.getPort()).isEqualTo(8443);
     }
 
+    @Test
+    @DisplayName("Equals a configuration with the same host, port and scheme, and no other one")
+    void testEquality() {
+        ProxyConfiguration extended = new ProxyConfiguration("https", "proxy.mycompany.com", 8443) {
+
+            @Override
+            protected boolean canEqual(@Nullable Object other) {
+                return getClass().isInstance(other);
+            }
+
+        };
+
+        assertThat(ProxyConfiguration.from(URL))
+                .isEqualTo(ProxyConfiguration.from("https", "proxy.mycompany.com", 8443))
+                .hasSameHashCodeAs(ProxyConfiguration.from("https", "proxy.mycompany.com", 8443))
+                .hasToString("ProxyConfiguration(host=proxy.mycompany.com, port=8443, scheme=https)")
+                .isNotEqualTo(ProxyConfiguration.from("https", "other.mycompany.com", 8443))
+                .isNotEqualTo(ProxyConfiguration.from("https", "proxy.mycompany.com", 443))
+                .isNotEqualTo(ProxyConfiguration.from("proxy.mycompany.com", 8443))
+                .isNotEqualTo(extended)
+                .isNotEqualTo(URL);
+    }
+
 }

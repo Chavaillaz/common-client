@@ -4,13 +4,11 @@ import static org.apache.commons.lang3.StringUtils.SPACE;
 
 import java.io.Serial;
 
-import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Exception in case the request didn't return a success code.
  */
-@Getter
 public class ResponseException extends ClientException {
 
     @Serial
@@ -52,6 +50,24 @@ public class ResponseException extends ClientException {
         super(errorMessage);
         this.statusCode = statusCode;
         this.body = body;
+    }
+
+    /**
+     * Gets the status code the service returned, such as 404, or 302 for a redirect that was not followed.
+     *
+     * @return The status code returned
+     */
+    public Integer getStatusCode() {
+        return statusCode;
+    }
+
+    /**
+     * Gets the whole body of the response, of which the message only has the beginning.
+     *
+     * @return The content body, empty or {@code null} if there was none, {@code null} for a redirect not followed
+     */
+    public @Nullable String getBody() {
+        return body;
     }
 
     private static String errorMessage(Integer statusCode, @Nullable String content) {

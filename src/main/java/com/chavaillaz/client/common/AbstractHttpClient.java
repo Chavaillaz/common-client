@@ -8,7 +8,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Locale.ROOT;
 import static java.util.regex.Matcher.quoteReplacement;
 import static java.util.regex.Pattern.CASE_INSENSITIVE;
-import static lombok.AccessLevel.PROTECTED;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.apache.commons.lang3.StringUtils.containsAny;
 import static org.apache.commons.lang3.StringUtils.isBlank;
@@ -41,7 +40,6 @@ import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
-import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JavaType;
@@ -59,7 +57,6 @@ import com.chavaillaz.client.common.security.Authentication;
  * Abstract class implementing common parts for all clients.
  */
 @Slf4j
-@Getter
 public abstract class AbstractHttpClient {
 
     public static final String HEADER_COOKIE = "Cookie";
@@ -87,10 +84,6 @@ public abstract class AbstractHttpClient {
     protected final Authentication authentication;
     protected final String baseUrl;
 
-    /**
-     * Names of the headers having credentials, which a request redirected to another service goes on without.
-     */
-    @Getter(PROTECTED)
     private final Set<String> credentialHeaders = new ConcurrentSkipListSet<>(CASE_INSENSITIVE_ORDER);
 
     protected ObjectMapper objectMapper = JsonMapper.builder()
@@ -112,6 +105,45 @@ public abstract class AbstractHttpClient {
         this.authentication = authentication;
         this.credentialHeaders.add(HEADER_AUTHORIZATION);
         this.credentialHeaders.add(HEADER_COOKIE);
+    }
+
+    /**
+     * Gets the authentication, whose headers and cookies the requests to the service have.
+     *
+     * @return The authentication information
+     */
+    public Authentication getAuthentication() {
+        return authentication;
+    }
+
+    /**
+     * Gets the base URL as it was given, with the user name and the password it may have, which no request has.
+     *
+     * @return The base URL of endpoints
+     */
+    public String getBaseUrl() {
+        return baseUrl;
+    }
+
+    /**
+     * Gets the mapper writing the objects sent and reading the ones received, which an implementation can replace by
+     * setting {@link #objectMapper}.
+     *
+     * @return The JSON mapper
+     */
+    public ObjectMapper getObjectMapper() {
+        return objectMapper;
+    }
+
+    /**
+     * Gets the names of the headers having credentials, which a request redirected to another service goes on without:
+     * {@code Authorization}, {@code Cookie} and those of the authentication. An implementation adds the name of any other
+     * one its requests have.
+     *
+     * @return The names of the headers, whatever their case
+     */
+    protected Set<String> getCredentialHeaders() {
+        return credentialHeaders;
     }
 
     /**
@@ -192,7 +224,7 @@ public abstract class AbstractHttpClient {
 
     /**
      * Fills the headers of a request with the ones of the authentication, and adds their names to
-     * {@code getCredentialHeaders()}.
+     * {@link #getCredentialHeaders()}.
      *
      * @param setHeader The function setting a header of the request
      * @throws IllegalArgumentException If the HTTP client refuses a header, whose value the message does not show
