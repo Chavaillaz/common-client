@@ -9,8 +9,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
+import java.time.Duration;
 
 import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -36,6 +38,16 @@ class OkHttpUtilsTest {
         assertThat(proxy.address())
                 .isEqualTo(new InetSocketAddress("localhost", 3128))
                 .isNotSameAs(proxy.address());
+    }
+
+    @Test
+    @DisplayName("Limits the connection to a service, and its silence once connected, to 30 seconds")
+    void testDefaultTimeouts() {
+        OkHttpClient client = defaultHttpClientBuilder(null).build();
+
+        assertThat(Duration.ofMillis(client.connectTimeoutMillis())).hasSeconds(30);
+        assertThat(Duration.ofMillis(client.readTimeoutMillis())).hasSeconds(30);
+        assertThat(Duration.ofMillis(client.writeTimeoutMillis())).hasSeconds(30);
     }
 
     private static Response response(ResponseBody body) {
