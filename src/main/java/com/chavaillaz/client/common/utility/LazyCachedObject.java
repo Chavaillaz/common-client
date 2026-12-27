@@ -3,7 +3,6 @@ package com.chavaillaz.client.common.utility;
 import java.util.Optional;
 import java.util.function.Supplier;
 
-import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -12,11 +11,18 @@ import org.jspecify.annotations.Nullable;
  *
  * @param <T> The type of the object to store
  */
-@NoArgsConstructor
 public class LazyCachedObject<T> {
 
     private @Nullable T object;
     private @Nullable Supplier<T> supplier;
+
+    /**
+     * Creates a new lazy cached object without supplier, which {@link #setSupplier(Supplier)} or each call of
+     * {@link #get(Supplier)} gives.
+     */
+    public LazyCachedObject() {
+        // There is nothing to keep yet
+    }
 
     /**
      * Creates a new lazy cached object.

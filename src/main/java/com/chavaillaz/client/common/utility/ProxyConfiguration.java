@@ -8,16 +8,15 @@ import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.apache.commons.lang3.StringUtils.lowerCase;
 import static org.apache.commons.lang3.math.NumberUtils.toInt;
 
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Proxy configuration to be used in order to access the desired services.
  */
-@Data
 public class ProxyConfiguration {
 
     /**
@@ -107,6 +106,33 @@ public class ProxyConfiguration {
     }
 
     /**
+     * Gets the name or the address of the proxy.
+     *
+     * @return The proxy host
+     */
+    public String getHost() {
+        return host;
+    }
+
+    /**
+     * Gets the port of the proxy, the one of its scheme if its URL had none.
+     *
+     * @return The proxy port
+     */
+    public Integer getPort() {
+        return port;
+    }
+
+    /**
+     * Gets the scheme to connect to the proxy with, which only Apache HTTP considers: the others connect without TLS.
+     *
+     * @return The proxy scheme, or {@code null} if none was given
+     */
+    public @Nullable String getScheme() {
+        return scheme;
+    }
+
+    /**
      * Gets the full URL with scheme, host and port.
      *
      * @return The full proxy URL
@@ -123,6 +149,47 @@ public class ProxyConfiguration {
             url.append(port);
         }
         return url.toString();
+    }
+
+    /**
+     * Compares the host, the port and the scheme.
+     *
+     * @param other The object to compare with
+     * @return {@code true} for a configuration with the same host, port and scheme
+     */
+    @Override
+    public boolean equals(@Nullable Object other) {
+        return other instanceof ProxyConfiguration configuration
+                && configuration.canEqual(this)
+                && Objects.equals(host, configuration.host)
+                && Objects.equals(port, configuration.port)
+                && Objects.equals(scheme, configuration.scheme);
+    }
+
+    /**
+     * Tells whether an object can be equal to this one. A class extending this one and comparing more in its
+     * {@code equals} overrides it as well, for both ways of comparing to agree.
+     *
+     * @param other The object to compare with
+     * @return {@code true} for a proxy configuration
+     */
+    protected boolean canEqual(@Nullable Object other) {
+        return other instanceof ProxyConfiguration;
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(host, port, scheme);
+    }
+
+    /**
+     * Gives the host, the port and the scheme.
+     *
+     * @return The three, as {@code ProxyConfiguration(host=proxy.mycompany.com, port=3128, scheme=http)}
+     */
+    @Override
+    public String toString() {
+        return "ProxyConfiguration(host=" + host + ", port=" + port + ", scheme=" + scheme + ")";
     }
 
 }

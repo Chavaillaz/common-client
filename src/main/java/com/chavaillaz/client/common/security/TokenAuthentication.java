@@ -4,12 +4,9 @@ import static org.apache.commons.lang3.StringUtils.containsAny;
 
 import java.util.function.BiConsumer;
 
-import lombok.Getter;
-
 /**
  * Token authentication, adding {@code Authorization} header with it.
  */
-@Getter
 public class TokenAuthentication extends AnonymousAuthentication {
 
     private final String token;
@@ -26,6 +23,15 @@ public class TokenAuthentication extends AnonymousAuthentication {
             throw new IllegalArgumentException("Token with a line break, such as the one at the end of the file it was read from");
         }
         this.token = token;
+    }
+
+    /**
+     * Gets the token, which each request to the service has, after {@code Bearer}.
+     *
+     * @return The token to authenticate with
+     */
+    public String getToken() {
+        return token;
     }
 
     @Override
