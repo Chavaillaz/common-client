@@ -7,7 +7,7 @@ import java.util.function.BiConsumer;
 import lombok.Getter;
 
 /**
- * Basic authentication with username and password, adding {@code Authorization} header with them.
+ * Basic authentication with username and password, adding {@code Authorization} header with them, encoded in UTF-8.
  */
 @Getter
 public class PasswordAuthentication extends AnonymousAuthentication {

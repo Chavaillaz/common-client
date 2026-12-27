@@ -104,13 +104,13 @@ public final class Utils {
     }
 
     /**
-     * Encodes a {@link String} to base 64 format.
+     * Encodes the UTF-8 bytes of a {@link String} to base 64 format.
      *
      * @param value The value to encode
      * @return The encoded value
      */
     public static String encodeBase64(String value) {
-        return Base64.getEncoder().encodeToString(value.getBytes());
+        return Base64.getEncoder().encodeToString(value.getBytes(UTF_8));
     }
 
     /**
