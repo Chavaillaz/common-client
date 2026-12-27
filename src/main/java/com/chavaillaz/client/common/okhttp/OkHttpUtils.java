@@ -37,6 +37,8 @@ public final class OkHttpUtils {
 
     /**
      * Creates a new asynchronous OkHttp HTTP client builder with default configuration (30 seconds timeout).
+     * The client forgets the cookies a service sets: give the builder a {@code cookieJar} to send them back with the next
+     * requests, in place of the ones of the authentication.
      *
      * @param proxy The proxy configuration
      * @return The corresponding client

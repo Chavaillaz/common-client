@@ -161,6 +161,10 @@ follows, which no compiler tells:
 - **The credentials only go to the service**, no longer to whatever host a whole URL names, or a redirect. A service
   writing its URLs with another address than the base URL needs an override of `isTrusted`. With Vert.x, the limit and
   the handler an application gives its client for redirects do not count for a request having credentials.
+- **Java HTTP forgets the cookies a service sets**: neither its next requests nor the one a redirect leads to have
+  them. The three others never kept them from one request to the next. An application that needs a session asks its
+  client for it, as the documentation of each `defaultHttpClientBuilder`, and of `defaultWebClientOptions` for Vert.x,
+  tells.
 - **Java HTTP follows redirects**, as the three others already did. An implementation wanting none has to override
   `followsRedirects`.
 - **A redirect nobody followed is a failure**, except a 302 or a 303 for a `Void`. The result was `null`, or the page of

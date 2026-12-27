@@ -29,6 +29,7 @@ import static org.assertj.core.api.InstanceOfAssertFactories.optional;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.CookieManager;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -108,6 +109,11 @@ class JavaHttpTest extends AbstractUserApiTest {
             }
 
         };
+    }
+
+    @Override
+    protected UserApi newUserApiWithSession(String baseUrl) {
+        return new JavaHttpUserApi(defaultHttpClientBuilder(null).cookieHandler(new CookieManager()).build(), baseUrl, new AnonymousAuthentication());
     }
 
     @ParameterizedTest

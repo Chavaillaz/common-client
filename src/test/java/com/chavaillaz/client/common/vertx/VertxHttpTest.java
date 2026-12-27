@@ -27,6 +27,7 @@ import io.vertx.core.net.ProxyOptions;
 import io.vertx.ext.web.client.HttpRequest;
 import io.vertx.ext.web.client.WebClient;
 import io.vertx.ext.web.client.WebClientOptions;
+import io.vertx.ext.web.client.WebClientSession;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
@@ -67,6 +68,12 @@ class VertxHttpTest extends AbstractUserApiTest {
     protected UserApi newUserApiWithoutRedirects(String baseUrl) {
         WebClientOptions options = defaultWebClientOptions(null).setFollowRedirects(false);
         return new VertxHttpUserApi(WebClient.create(VERTX, options), baseUrl, new AnonymousAuthentication());
+    }
+
+    @Override
+    protected UserApi newUserApiWithSession(String baseUrl) {
+        WebClient client = WebClientSession.create(WebClient.create(VERTX, defaultWebClientOptions(null)));
+        return new VertxHttpUserApi(client, baseUrl, new AnonymousAuthentication());
     }
 
     @Override

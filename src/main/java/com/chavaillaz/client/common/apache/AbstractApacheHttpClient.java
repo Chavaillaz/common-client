@@ -246,6 +246,8 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      * It names the authentication as its user, which keeps its connection for the query: over HTTP/2, the client shares
      * a connection between queries without user, and closes it for all of them once one fails.
      * An override starts from this context: with another one, a redirect to another service keeps the credentials.
+     * To send a service its cookies back, it gives the context a cookie store it keeps for all queries, having added the
+     * cookies of the authentication, if any, with {@link #addCookie}.
      *
      * @return The corresponding context
      */

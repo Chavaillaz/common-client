@@ -20,6 +20,7 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
@@ -62,6 +63,27 @@ class OkHttpTest extends AbstractUserApiTest {
     @Override
     protected UserApi newUserApiWithoutRedirects(String baseUrl) {
         return new OkHttpUserApi(defaultHttpClientBuilder(null).followRedirects(false).build(), baseUrl, new AnonymousAuthentication());
+    }
+
+    @Override
+    protected UserApi newUserApiWithSession(String baseUrl) {
+        List<Cookie> session = new CopyOnWriteArrayList<>();
+        OkHttpClient client = defaultHttpClientBuilder(null)
+                .cookieJar(new CookieJar() {
+
+                    @Override
+                    public void saveFromResponse(HttpUrl url, List<Cookie> cookies) {
+                        session.addAll(cookies);
+                    }
+
+                    @Override
+                    public List<Cookie> loadForRequest(HttpUrl url) {
+                        return session.stream().filter(cookie -> cookie.matches(url)).toList();
+                    }
+
+                })
+                .build();
+        return new OkHttpUserApi(client, baseUrl, new AnonymousAuthentication());
     }
 
     @Test

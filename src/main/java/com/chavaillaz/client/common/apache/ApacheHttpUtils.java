@@ -15,7 +15,6 @@ import java.util.stream.Stream;
 
 import lombok.SneakyThrows;
 import org.apache.hc.client5.http.config.ConnectionConfig;
-import org.apache.hc.client5.http.cookie.BasicCookieStore;
 import org.apache.hc.client5.http.entity.mime.FileBody;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
 import org.apache.hc.client5.http.impl.ChainElement;
@@ -51,6 +50,8 @@ public final class ApacheHttpUtils {
      * A request given up is aborted at any time, which a client built otherwise can miss.
      * A request whose connection is reset is sent once more if its method is idempotent, but not one the service refuses
      * for the moment (429 or 503), which only the caller knows whether to repeat, and when.
+     * The cookies a service sets are forgotten, whatever the cookie store of the client: override
+     * {@link AbstractApacheHttpClient#createContext()} to send them back with the next requests.
      *
      * @param proxy The proxy configuration
      * @return The corresponding client
@@ -58,7 +59,6 @@ public final class ApacheHttpUtils {
     @SuppressWarnings("deprecation") // The strategy replacing this one is missing before version 5.7
     public static HttpAsyncClientBuilder defaultHttpClientBuilder(@Nullable ProxyConfiguration proxy) {
         return HttpAsyncClientBuilder.create()
-                .setDefaultCookieStore(new BasicCookieStore())
                 .setProxy(Optional.ofNullable(proxy)
                         .map(config -> new HttpHost(config.getScheme(), config.getHost(), config.getPort()))
                         .orElse(null))
