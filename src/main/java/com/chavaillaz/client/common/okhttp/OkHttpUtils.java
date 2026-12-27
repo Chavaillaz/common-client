@@ -1,5 +1,6 @@
 package com.chavaillaz.client.common.okhttp;
 
+import static com.chavaillaz.client.common.utility.Utils.encodePartName;
 import static com.chavaillaz.client.common.utility.Utils.getContentType;
 import static java.net.Proxy.Type.HTTP;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -63,7 +64,7 @@ public final class OkHttpUtils {
 
         for (File file : files) {
             MediaType fileType = MediaType.parse(getContentType(file.toPath()));
-            multipartBuilder.addFormDataPart("file", file.getName(), RequestBody.create(file, fileType));
+            multipartBuilder.addFormDataPart("file", encodePartName(file.getName()), RequestBody.create(file, fileType));
         }
 
         return multipartBuilder.build();
