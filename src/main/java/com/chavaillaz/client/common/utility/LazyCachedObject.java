@@ -4,11 +4,11 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 import lombok.NoArgsConstructor;
-import lombok.Setter;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Cached object that is lazily initialised (on demand).
+ * Threads may share it: the object is created once, and a thread asking for it meanwhile waits for it.
  *
  * @param <T> The type of the object to store
  */
@@ -16,8 +16,6 @@ import org.jspecify.annotations.Nullable;
 public class LazyCachedObject<T> {
 
     private @Nullable T object;
-
-    @Setter
     private @Nullable Supplier<T> supplier;
 
     /**
@@ -30,13 +28,22 @@ public class LazyCachedObject<T> {
     }
 
     /**
+     * Sets the supplier to be called when getting the object for the first time. An object already created stays.
+     *
+     * @param supplier The supplier, or {@code null} for {@link #get()} to create nothing
+     */
+    public synchronized void setSupplier(@Nullable Supplier<T> supplier) {
+        this.supplier = supplier;
+    }
+
+    /**
      * Gets the object and, if it's not present, tries to initialize it (if the supplier has already been set).
      * Returns {@link Optional#empty()} in case the object has not been initialized yet and the supplier is not set.
      *
      * @return The object wrapped into an {@link Optional}
      * @see #get(Supplier)
      */
-    public Optional<T> get() {
+    public synchronized Optional<T> get() {
         if (object == null && supplier != null) {
             return Optional.of(get(supplier));
         } else {
