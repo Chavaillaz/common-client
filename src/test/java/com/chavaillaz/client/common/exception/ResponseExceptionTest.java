@@ -19,4 +19,14 @@ class ResponseExceptionTest {
                 .hasNoCause();
     }
 
+    @Test
+    @DisplayName("Keeps a long body whole, of which its message only has the beginning")
+    void testExceptionMessageOfLongBody() {
+        String body = "Not Found ".repeat(1_000);
+        ResponseException exception = new ResponseException("GET", "http://localhost/user", 404, body);
+        assertThat(exception.getBody()).isEqualTo(body);
+        assertThat(exception)
+                .hasMessage("Service responded with 404: " + "Not Found ".repeat(99) + "Not Fou... for GET http://localhost/user");
+    }
+
 }

@@ -55,7 +55,7 @@ public class ResponseException extends ClientException {
     }
 
     private static String errorMessage(Integer statusCode, @Nullable String content) {
-        return "Service responded with " + statusCode + ": " + content;
+        return "Service responded with " + statusCode + ": " + beginning(content);
     }
 
 }
