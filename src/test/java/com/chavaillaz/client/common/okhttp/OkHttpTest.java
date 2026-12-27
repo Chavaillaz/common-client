@@ -2,21 +2,26 @@ package com.chavaillaz.client.common.okhttp;
 
 import static com.chavaillaz.client.common.model.UserApi.URL_USER;
 import static com.chavaillaz.client.common.okhttp.OkHttpUtils.defaultHttpClientBuilder;
+import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.notFound;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.status;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.temporaryRedirect;
 import static com.github.tomakehurst.wiremock.client.WireMock.unauthorized;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static java.util.concurrent.TimeUnit.SECONDS;
+import static okhttp3.Authenticator.JAVA_NET_AUTHENTICATOR;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.net.Authenticator;
 import java.net.InetSocketAddress;
+import java.net.PasswordAuthentication;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -168,6 +173,30 @@ class OkHttpTest extends AbstractUserApiTest {
         }
 
         otherService.verify(getRequestedFor(urlEqualTo(URL_USER)).withoutHeader("X-Api-Key"));
+    }
+
+    @Test
+    @DisplayName("Gives the proxy the password the virtual machine has for it")
+    void testProxyWithPassword(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).withHeader("Proxy-Authorization", absent())
+                .willReturn(status(407).withHeader("Proxy-Authenticate", "Basic realm=\"Proxy\"")));
+        OkHttpClient client = defaultHttpClientBuilder(ProxyConfiguration.from("localhost", wiremock.getHttpPort()))
+                .proxyAuthenticator(JAVA_NET_AUTHENTICATOR)
+                .build();
+        Authenticator.setDefault(new Authenticator() {
+
+            @Override
+            protected PasswordAuthentication getPasswordAuthentication() {
+                return new PasswordAuthentication("user", "password".toCharArray());
+            }
+
+        });
+
+        try (UserApi api = new OkHttpUserApi(client, "http://users.invalid", new AnonymousAuthentication())) {
+            assertThat(api.getUser()).succeedsWithin(Duration.ofSeconds(30));
+        } finally {
+            Authenticator.setDefault(null);
+        }
     }
 
     @Test

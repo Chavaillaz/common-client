@@ -1,9 +1,10 @@
 package com.chavaillaz.client.common.java;
 
+import static java.net.InetSocketAddress.createUnresolved;
+
 import java.io.File;
 import java.io.IOException;
 import java.net.CookieManager;
-import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest.BodyPublisher;
@@ -36,6 +37,7 @@ public final class JavaHttpUtils {
      * The client has no limit on the silence of a service, which {@link AbstractJavaHttpClient} gives to its requests.
      * It forgets the cookies a service sets: give the builder a {@code cookieHandler}, such as a {@link CookieManager},
      * to send them back with the next requests.
+     * It follows a proxy that moves to another address.
      *
      * @param proxy The proxy configuration
      * @return The corresponding client
@@ -43,7 +45,7 @@ public final class JavaHttpUtils {
     public static HttpClient.Builder defaultHttpClientBuilder(@Nullable ProxyConfiguration proxy) {
         return HttpClient.newBuilder()
                 .proxy(Optional.ofNullable(proxy)
-                        .map(config -> ProxySelector.of(new InetSocketAddress(config.getHost(), config.getPort())))
+                        .map(config -> ProxySelector.of(createUnresolved(config.getHost(), config.getPort())))
                         .orElse(ProxySelector.getDefault()))
                 .connectTimeout(Duration.ofSeconds(30));
     }
