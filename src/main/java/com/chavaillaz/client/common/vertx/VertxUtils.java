@@ -70,7 +70,7 @@ public final class VertxUtils {
      */
     public static MultiMap formData(Map<Object, Object> data) {
         MultiMap form = MultiMap.caseInsensitiveMultiMap();
-        data.forEach((key, value) -> form.set(key.toString(), value.toString()));
+        data.forEach((key, value) -> form.add(key.toString(), value.toString()));
         return form;
     }
 
