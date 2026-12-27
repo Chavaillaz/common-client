@@ -7,6 +7,7 @@ import static io.vertx.core.http.HttpMethod.HEAD;
 import static java.lang.Boolean.TRUE;
 import static java.net.URLEncoder.encode;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.regex.Pattern.CASE_INSENSITIVE;
 import static java.util.stream.Collectors.joining;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 
@@ -18,6 +19,8 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
@@ -39,6 +42,8 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
 
     // As many as Vert.x follows by default
     private static final int MAX_REDIRECTS = 16;
+
+    private static final Pattern CHARSET = Pattern.compile(";\\s*charset\\s*=\\s*\"?([^\\s;\"]+)", CASE_INSENSITIVE);
 
     protected final WebClient client;
 
@@ -115,7 +120,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
                                                              JavaType returnType) {
         return handleAsyncBase(request, sender)
                 .thenApply(response -> checkRedirect(request, response, returnType.getRawClass()))
-                .thenApply(HttpResponse::bodyAsString)
+                .thenApply(AbstractVertxHttpClient::text)
                 .thenApply(body -> deserialize(body, returnType));
     }
 
@@ -244,7 +249,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
                     request.method().name(),
                     url(request),
                     response.statusCode(),
-                    response.bodyAsString()
+                    text(response)
             );
         }
         return checkRedirect(request, response, Void.class);
@@ -253,6 +258,19 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
     private static HttpResponse<Buffer> checkRedirect(HttpRequest<Buffer> request, HttpResponse<Buffer> response, Class<?> type) {
         checkRedirect(request.method().name(), url(request), response.statusCode(), response.getHeader(HEADER_LOCATION), type);
         return response;
+    }
+
+    /**
+     * Gives the body of a response in the charset it declares, where Vert.x reads each of them in UTF-8.
+     */
+    private static @Nullable String text(HttpResponse<Buffer> response) {
+        Matcher charset = CHARSET.matcher(Objects.toString(response.getHeader(HEADER_CONTENT_TYPE), EMPTY));
+        try {
+            return response.bodyAsString(charset.find() ? charset.group(1) : UTF_8.name());
+        } catch (IllegalArgumentException e) {
+            // No charset has this name
+            return response.bodyAsString();
+        }
     }
 
     /**
