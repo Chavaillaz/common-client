@@ -90,6 +90,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
@@ -156,6 +157,30 @@ class ApacheHttpTest extends AbstractUserApiTest {
 
         }) {
             assertThat(api.getUserAt(url)).succeedsWithin(Duration.ofSeconds(30));
+        }
+
+        verify(getRequestedFor(urlEqualTo(URL_USER)).withHeader("Cookie", equalTo("session=abc")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://my_service", "http://[::1]:8080", "http://users.invalid"})
+    @DisplayName("Sends the cookies of the authentication added to a store of the application, whatever the name of the host")
+    void testCookiesInStoreOfApplication(String baseUrl, WireMockRuntimeInfo wiremock) throws IOException {
+        ProxyConfiguration proxy = ProxyConfiguration.from("localhost", wiremock.getHttpPort());
+        CookieStore session = new BasicCookieStore();
+
+        try (UserApi api = new ApacheHttpUserApi(defaultHttpClientBuilder(proxy).build(), baseUrl, CREDENTIALS) {
+
+            @Override
+            protected HttpContext createContext() {
+                HttpClientContext context = (HttpClientContext) super.createContext();
+                getAuthentication().fillCookies((name, value) -> addCookie(session, name, value));
+                context.setCookieStore(session);
+                return context;
+            }
+
+        }) {
+            assertThat(api.getUser()).succeedsWithin(Duration.ofSeconds(30));
         }
 
         verify(getRequestedFor(urlEqualTo(URL_USER)).withHeader("Cookie", equalTo("session=abc")));
