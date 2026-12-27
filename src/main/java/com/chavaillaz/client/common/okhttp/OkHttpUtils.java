@@ -53,6 +53,7 @@ public final class OkHttpUtils {
                         .orElse(null))
                 .connectTimeout(Duration.ofSeconds(30))
                 .readTimeout(Duration.ofSeconds(30))
+                .writeTimeout(Duration.ofSeconds(30))
                 .callTimeout(Duration.ofSeconds(0));
     }
 
