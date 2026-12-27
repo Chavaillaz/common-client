@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
+import java.util.regex.Pattern;
 
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.tuple.Pair;
@@ -33,6 +34,8 @@ import com.chavaillaz.client.common.security.Authentication;
  */
 @Slf4j
 public final class Utils {
+
+    private static final Pattern NOT_IN_PART_NAME = Pattern.compile("[\"\\\\\\p{Cntrl}]+");
 
     private Utils() {
         // This utility class should not be instantiated
@@ -101,6 +104,18 @@ public final class Utils {
      */
     public static String getContentType(Path file) throws IOException {
         return requireNonNullElse(Files.probeContentType(file), "application/octet-stream");
+    }
+
+    /**
+     * Encodes the name of an entry, or of a file, to write it between quotes in a multipart body, where a quote would
+     * end it and a line break start another header. Every quote, backslash and control character is percent-encoded,
+     * {@code %22} for a quote; the others, a percent sign included, stay as they are.
+     *
+     * @param name The name to encode
+     * @return The encoded name
+     */
+    public static String encodePartName(String name) {
+        return NOT_IN_PART_NAME.matcher(name).replaceAll(match -> encode(match.group(), UTF_8));
     }
 
     /**

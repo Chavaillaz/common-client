@@ -1,5 +1,6 @@
 package com.chavaillaz.client.common.vertx;
 
+import static com.chavaillaz.client.common.utility.Utils.encodePartName;
 import static com.chavaillaz.client.common.utility.Utils.getContentType;
 
 import java.io.File;
@@ -53,7 +54,7 @@ public final class VertxUtils {
     public static MultipartForm multipartWithFiles(File... files) {
         MultipartForm form = MultipartForm.create();
         for (File file : files) {
-            form.binaryFileUpload("file", file.getName(), file.getAbsolutePath(), getContentType(file.toPath()));
+            form.binaryFileUpload("file", encodePartName(file.getName()), file.getAbsolutePath(), getContentType(file.toPath()));
         }
         return form;
     }

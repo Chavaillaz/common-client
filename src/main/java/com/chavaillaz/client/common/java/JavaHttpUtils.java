@@ -72,17 +72,18 @@ public final class JavaHttpUtils {
         byte[] separator = ("--" + boundary + "\r\nContent-Disposition: form-data; name=").getBytes(charset);
         for (Pair<Object, Object> entry : data) {
             publisher.add(separator);
+            String name = Utils.encodePartName(entry.getKey().toString());
 
             // If value is type of Path (file) append content type with file name and file binaries, otherwise simply append key=value
             if (entry.getValue() instanceof Path path) {
                 String mimeType = Utils.getContentType(path);
-                publisher.add(("\"" + entry.getKey()
-                        + "\"; filename=\"" + path.getFileName()
+                publisher.add(("\"" + name
+                        + "\"; filename=\"" + Utils.encodePartName(path.getFileName().toString())
                         + "\"\r\nContent-Type: " + mimeType + "\r\n\r\n").getBytes(charset));
                 publisher.add(path);
                 publisher.add("\r\n".getBytes(charset));
             } else {
-                publisher.add(("\"" + entry.getKey() + "\"\r\n\r\n" + entry.getValue() + "\r\n").getBytes(charset));
+                publisher.add(("\"" + name + "\"\r\n\r\n" + entry.getValue() + "\r\n").getBytes(charset));
             }
         }
 

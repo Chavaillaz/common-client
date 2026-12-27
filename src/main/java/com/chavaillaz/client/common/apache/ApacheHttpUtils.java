@@ -1,5 +1,6 @@
 package com.chavaillaz.client.common.apache;
 
+import static com.chavaillaz.client.common.utility.Utils.encodePartName;
 import static org.apache.hc.client5.http.entity.mime.HttpMultipartMode.EXTENDED;
 import static org.apache.hc.core5.http.ContentType.DEFAULT_BINARY;
 
@@ -105,7 +106,7 @@ public final class ApacheHttpUtils {
                 // With this type, the mode writes the headers of the parts in UTF-8, among them the names of the files
                 .setMode(EXTENDED);
         Stream.of(files)
-                .map(file -> new FileBody(file) {
+                .map(file -> new FileBody(file, DEFAULT_BINARY, encodePartName(file.getName())) {
 
                     @Override
                     public void writeTo(OutputStream output) throws IOException {

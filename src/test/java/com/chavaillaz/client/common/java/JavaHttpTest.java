@@ -59,6 +59,7 @@ import com.github.tomakehurst.wiremock.http.RequestMethod;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import com.sun.net.httpserver.HttpServer;
+import org.apache.commons.lang3.tuple.Pair;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -232,6 +233,23 @@ class JavaHttpTest extends AbstractUserApiTest {
             api.sendAsyncBase(request.version(HTTP_2), BodyHandlers.discarding()).join();
             verify(exactly(1), postRequestedFor(urlEqualTo(URL_USER)).withHeader("Upgrade", equalTo("h2c")));
         }
+    }
+
+    @Test
+    @DisplayName("Encodes the characters of the name of an entry that would end it in the body")
+    void testEntryNameToEncode(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(post(URL_AVATAR).willReturn(ok()));
+        BodyPublisher body = mimeMultipartData(List.of(Pair.of("a\"; filename=\"b\r\n", "\"Zoe\"\r\n")), "Boundary", UTF_8);
+
+        try (JavaHttpUserApi api = new JavaHttpUserApi(defaultHttpClientBuilder(null).build(),
+                wiremock.getHttpBaseUrl(), new AnonymousAuthentication())) {
+            api.sendAsync(api.requestBuilder(URL_AVATAR).POST(body), Void.class).join();
+        }
+
+        verify(postRequestedFor(urlEqualTo(URL_AVATAR)).withRequestBody(equalTo("--Boundary\r\n"
+                + "Content-Disposition: form-data; name=\"a%22; filename=%22b%0D%0A\"\r\n\r\n"
+                + "\"Zoe\"\r\n\r\n"
+                + "--Boundary--")));
     }
 
     @Test

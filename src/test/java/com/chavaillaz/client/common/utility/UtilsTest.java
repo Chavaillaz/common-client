@@ -1,6 +1,7 @@
 package com.chavaillaz.client.common.utility;
 
 import static com.chavaillaz.client.common.utility.Utils.encodeBase64;
+import static com.chavaillaz.client.common.utility.Utils.encodePartName;
 import static com.chavaillaz.client.common.utility.Utils.encodeQuery;
 import static com.chavaillaz.client.common.utility.Utils.getContentType;
 import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
@@ -52,6 +53,13 @@ class UtilsTest {
     void testContentType() throws IOException {
         assertThat(getContentType(Path.of("avatar.txt"))).isEqualTo("text/plain");
         assertThat(getContentType(Path.of("avatar"))).isEqualTo("application/octet-stream");
+    }
+
+    @Test
+    @DisplayName("Encodes the quotes, backslashes and control characters of a name, and nothing else")
+    void testEncodePartName() {
+        assertThat(encodePartName("\"a\"\\b\r\n\t\0\u007F")).isEqualTo("%22a%22%5Cb%0D%0A%09%00%7F");
+        assertThat(encodePartName("50% + Zoë's {日本}; a=b.txt")).isEqualTo("50% + Zoë's {日本}; a=b.txt");
     }
 
     @Test

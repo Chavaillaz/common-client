@@ -72,6 +72,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -676,6 +678,21 @@ public abstract class AbstractUserApiTest {
 
         verify(postRequestedFor(urlEqualTo(URL_AVATAR))
                 .withRequestBody(containing("filename=\"" + name + "\"")));
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS) // Whose files cannot have such a name
+    @DisplayName("Encodes the characters of the name of a file that would end it in the body")
+    void testUploadNameToEncode(WireMockRuntimeInfo wiremock, @TempDir Path directory) throws IOException {
+        stubFor(post(URL_AVATAR).willReturn(noContent()));
+        File avatar = Files.writeString(directory.resolve("100% \"Zoe\"\r\nX-Admin: true\\"), "Avatar").toFile();
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            api.uploadAvatar(avatar).join();
+        }
+
+        verify(postRequestedFor(urlEqualTo(URL_AVATAR))
+                .withRequestBody(containing("filename=\"100% %22Zoe%22%0D%0AX-Admin: true%5C\"\r\n")));
     }
 
     @Test

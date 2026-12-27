@@ -191,6 +191,8 @@ follows, which no compiler tells:
   of files, and OkHttp sent it as `multipart/form-data`: a service reading only that one needs a `MultipartBody`
   instead of `OkHttpUtils.formData`.
 - **A user name and a password are encoded in UTF-8**, where Java 17 took the charset of the machine.
+- **Every client sends the name of a file alike.** A quote, a backslash or a control character in it is
+  percent-encoded, `%22` for a quote, where each client had its own way.
 
 ## Contributing
 
