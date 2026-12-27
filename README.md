@@ -90,7 +90,9 @@ personal access token (classic) with the `read:packages` scope, which goes in th
     - Make them extend `AutoCloseable`, as closing one closes the HTTP client behind it
     - Always return completable futures, either `CompletableFuture<YourDomainType>` or `CompletableFuture<Void>`
     - They fail with a [ClientException](src/main/java/com/chavaillaz/client/common/exception/ClientException.java):
-      `ResponseException` when the service answers with an error, `RequestException` when it does not answer
+      `ResponseException` when the service answers with an error, `RequestException` when it does not answer. A message
+      shows 1,000 characters at most of what the service answered: the `getBody` method of a `ResponseException` and the
+      `getContent` method of a `DeserializationException` give the whole of it
     - Their continuations run on the default executor of `CompletableFuture`, in general the common pool, unless the
       implementations of the API override the `executor` method to give another one
     - Giving one up, by cancelling it or limiting its time with `orTimeout`, aborts its request, except with Vert.x,
@@ -176,6 +178,9 @@ follows, which no compiler tells:
   ask for that `version` in an override of `requestBuilder`, and the limit then includes the whole upload.
 - **A request without response fails with a `RequestException`**, whose cause is the exception of the HTTP client. Java
   HTTP and Vert.x gave that one itself.
+- **A message no longer has the whole answer of the service**, but 1,000 characters of it at most, nor the text of an
+  object that could not be serialized, but its class. The `getBody` method of a `ResponseException` and the new
+  `getContent` method of a `DeserializationException` give the whole answer.
 - **The continuations of a future run on the common pool**, as they already did with Java HTTP. The three others ran
   them on the thread receiving the answers of the service, which received no other one meanwhile. A continuation that
   takes long, such as one reading a stream, needs an executor of its own.

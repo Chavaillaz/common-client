@@ -1,6 +1,10 @@
 package com.chavaillaz.client.common.exception;
 
+import static org.apache.commons.lang3.StringUtils.abbreviate;
+
 import java.io.Serial;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * General exception in case something fails in the client.
@@ -43,6 +47,16 @@ public class ClientException extends RuntimeException {
      */
     public ClientException(Throwable cause) {
         super(cause);
+    }
+
+    /**
+     * Gives what a message shows of a content the service answered, which can be of millions of characters.
+     *
+     * @param content The content received
+     * @return The content, or the beginning of it when it has more than 1,000 characters
+     */
+    static @Nullable String beginning(@Nullable String content) {
+        return abbreviate(content, 1_000);
     }
 
 }

@@ -13,6 +13,8 @@ public class DeserializationException extends ClientException {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    private final String content;
+
     /**
      * Creates a new deserialization exception.
      *
@@ -22,6 +24,7 @@ public class DeserializationException extends ClientException {
      */
     public DeserializationException(String content, Class<?> type, Throwable exception) {
         super(errorMessage(content, type.getSimpleName()), exception);
+        this.content = content;
     }
 
     /**
@@ -33,10 +36,20 @@ public class DeserializationException extends ClientException {
      */
     public DeserializationException(String content, JavaType type, Throwable exception) {
         super(errorMessage(content, type.getTypeName()), exception);
+        this.content = content;
+    }
+
+    /**
+     * Gets the whole content that could not be deserialized, of which the message only has the beginning.
+     *
+     * @return The content, as the service answered it
+     */
+    public String getContent() {
+        return content;
     }
 
     private static String errorMessage(String content, String type) {
-        return MessageFormat.format("Unable to deserialize type {0} from {1}", type, content);
+        return MessageFormat.format("Unable to deserialize type {0} from {1}", type, beginning(content));
     }
 
 }

@@ -34,4 +34,14 @@ class DeserializationExceptionTest {
                 .cause().isSameAs(root);
     }
 
+    @Test
+    @DisplayName("Keeps a long content whole, of which its message only has the beginning")
+    void testExceptionMessageOfLongContent() {
+        String content = "Content, ".repeat(1_000);
+        DeserializationException exception = new DeserializationException(content, String.class, new Exception("Root"));
+
+        assertThat(exception.getContent()).isEqualTo(content);
+        assertThat(exception).hasMessage("Unable to deserialize type String from " + "Content, ".repeat(110) + "Content...");
+    }
+
 }
