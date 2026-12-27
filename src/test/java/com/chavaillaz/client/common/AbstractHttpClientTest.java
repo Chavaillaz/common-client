@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -341,6 +342,15 @@ class AbstractHttpClientTest {
     }
 
     @Test
+    @DisplayName("Fails to serialize an object holding itself, whose text has no end")
+    void testSerializeObjectHoldingItself() {
+        Group group = new Group(new ArrayList<>());
+        group.members().add(group);
+
+        assertThatExceptionOfType(SerializationException.class).isThrownBy(() -> client.serialize(group));
+    }
+
+    @Test
     @DisplayName("Creates the exception of an error response, naming the request")
     void testResponseException() {
         assertThat(client.responseException("GET", "http://localhost:8080/user", 404, "Not Found"))
@@ -479,6 +489,10 @@ class AbstractHttpClientTest {
         public SelfReference getSelf() {
             return this;
         }
+
+    }
+
+    private record Group(List<Object> members) {
 
     }
 

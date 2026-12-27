@@ -9,13 +9,13 @@ import org.junit.jupiter.api.Test;
 class SerializationExceptionTest {
 
     @Test
-    @DisplayName("Names the object it could not serialize, and its class")
+    @DisplayName("Names the class of the object it could not serialize, but not what the object holds")
     void testExceptionMessage() {
         Exception root = new Exception("Root");
         Exception exception = new SerializationException("Content", root);
 
         assertThat(exception)
-                .hasMessageContainingAll("Content", "String")
+                .hasMessage("Unable to serialize type java.lang.String")
                 .cause().isSameAs(root);
     }
 
