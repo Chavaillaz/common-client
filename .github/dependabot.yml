@@ -5,7 +5,7 @@ updates:
     directory: "/"
     schedule:
       interval: monthly
-    # Only the majors wait here, the grouped one being merged as soon as its build passes
+    # Only an update whose build fails waits here, any other being merged as soon as its build passes
     open-pull-requests-limit: 10
     groups:
       # One pull request for everything compatible, a major update coming on its own, so that it lands as its
@@ -21,6 +21,15 @@ updates:
       - dependency-name: "com.squareup.okhttp3:okhttp-jvm"
         update-types: [ "version-update:semver-major" ]
       - dependency-name: "io.vertx:vertx-web-client"
+        update-types: [ "version-update:semver-major" ]
+      # The libraries an application gets with this one, for the same reason
+      - dependency-name: "tools.jackson:jackson-bom"
+        update-types: [ "version-update:semver-major" ]
+      - dependency-name: "org.apache.commons:commons-lang3"
+        update-types: [ "version-update:semver-major" ]
+      - dependency-name: "org.slf4j:slf4j-api"
+        update-types: [ "version-update:semver-major" ]
+      - dependency-name: "org.jspecify:jspecify"
         update-types: [ "version-update:semver-major" ]
       # Checkstyle 13 and later need Java 21, while the library builds on Java 17
       - dependency-name: "com.puppycrawl.tools:checkstyle"
