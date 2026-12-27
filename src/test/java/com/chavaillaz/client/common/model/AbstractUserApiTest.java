@@ -29,6 +29,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static com.github.tomakehurst.wiremock.http.Fault.EMPTY_RESPONSE;
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.concurrent.CompletableFuture.allOf;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
@@ -302,6 +303,30 @@ public abstract class AbstractUserApiTest {
                     .asInstanceOf(type(ResponseException.class))
                     .extracting(ResponseException::getStatusCode, ResponseException::getBody)
                     .containsExactly(404, "Not Found");
+        }
+    }
+
+    @Test
+    @DisplayName("Reads an answer, and an error response, in the charset it declares")
+    void testCharsetOfResponse(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(aResponse()
+                .withHeader("Content-Type", "application/json; charset=\"ISO-8859-1\"")
+                .withBody("{\"username\": \"Zoë\"}".getBytes(ISO_8859_1))));
+        stubFor(get(URL_AVATAR).willReturn(aResponse()
+                .withStatus(404)
+                .withHeader("Content-Type", "application/json; charset=ISO-8859-1")
+                .withBody("\"Zoë\"".getBytes(ISO_8859_1))));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(api.getUser().join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Zoë");
+            assertThatExceptionOfType(CompletionException.class)
+                    .isThrownBy(() -> api.getAvatar().join())
+                    .havingCause()
+                    .asInstanceOf(type(ResponseException.class))
+                    .extracting(ResponseException::getBody)
+                    .isEqualTo("Zoë");
         }
     }
 

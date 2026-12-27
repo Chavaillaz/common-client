@@ -201,6 +201,7 @@ follows, which no compiler tells:
 - **Every client sends a form URL-encoded in UTF-8.** Apache HTTP encoded it in ISO-8859-1, as it did with the names
   of files, and OkHttp sent it as `multipart/form-data`: a service reading only that one needs a `MultipartBody`
   instead of `OkHttpUtils.formData`.
+- **Vert.x reads an answer in the charset it declares**, as the three others already did, rather than always in UTF-8.
 - **A user name and a password are encoded in UTF-8**, where Java 17 took the charset of the machine.
 - **A token with a line break is refused** with an `IllegalArgumentException`, even if the break is only the one ending
   the file it was read from. Apache HTTP sent the token without it.

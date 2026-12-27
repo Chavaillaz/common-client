@@ -2,6 +2,7 @@ package com.chavaillaz.client.common.vertx;
 
 import static com.chavaillaz.client.common.model.UserApi.URL_USER;
 import static com.chavaillaz.client.common.vertx.VertxUtils.defaultWebClientOptions;
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
@@ -32,6 +33,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.model.AbstractUserApiTest;
@@ -91,6 +94,21 @@ class VertxHttpTest extends AbstractUserApiTest {
                 .failsWithin(Duration.ofSeconds(30))
                 .withThrowableOfType(ExecutionException.class)
                 .withCauseInstanceOf(RequestException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"application/json; charset=unknown", "application/json; charset=*", "application/json; charset="})
+    @DisplayName("Reads an answer in UTF-8 when no charset has the name it declares")
+    void testUnknownCharsetOfResponse(String contentType, WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(aResponse()
+                .withHeader("Content-Type", contentType)
+                .withBody("{\"username\": \"Zoë\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(api.getUser().join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Zoë");
+        }
     }
 
     @Test
