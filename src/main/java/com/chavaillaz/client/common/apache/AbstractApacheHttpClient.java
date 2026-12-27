@@ -5,6 +5,7 @@ import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.apache.commons.lang3.StringUtils.substringBeforeLast;
 import static org.apache.hc.core5.http.ContentType.MULTIPART_FORM_DATA;
 import static org.apache.hc.core5.http.Method.CONNECT;
+import static org.apache.hc.core5.http.Method.GET;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -41,6 +42,7 @@ import org.apache.hc.core5.http.MessageHeaders;
 import org.apache.hc.core5.http.nio.AsyncRequestProducer;
 import org.apache.hc.core5.http.nio.support.BasicRequestProducer;
 import org.apache.hc.core5.http.protocol.HttpContext;
+import org.apache.hc.core5.net.URIAuthority;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JavaType;
 
@@ -261,7 +263,7 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
     }
 
     /**
-     * Adds a cookie to the given store.
+     * Adds a cookie to the given store, for the host of the service, whatever the port.
      *
      * @param store The cookie store
      * @param key   The cookie key
@@ -269,7 +271,11 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      */
     protected void addCookie(CookieStore store, String key, String value) {
         BasicClientCookie cookie = new BasicClientCookie(key, value);
-        cookie.setDomain(url(EMPTY).getHost());
+        // As a request has it, java.net.URI giving no host for a name such as my_service
+        URIAuthority service = SimpleHttpRequest.create(GET, url(EMPTY)).getAuthority();
+        if (service != null) {
+            cookie.setDomain(service.getHostName());
+        }
         cookie.setPath("/");
         store.addCookie(cookie);
     }
@@ -339,7 +345,7 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
                 BasicCookieStore store = new BasicCookieStore();
                 if (trusted) {
                     cookies.forEach(cookie -> {
-                        // Another host than the one of the base URL may be trusted, and java.net.URI ignores my_service
+                        // Another host than the one of the base URL may be trusted
                         if (cookie instanceof SetCookie credential) {
                             credential.setDomain(request.getAuthority().getHostName());
                         }
