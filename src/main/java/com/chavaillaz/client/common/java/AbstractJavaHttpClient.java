@@ -1,6 +1,5 @@
 package com.chavaillaz.client.common.java;
 
-import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
 import static java.net.http.HttpClient.Redirect.NEVER;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -66,7 +65,7 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
                 .header(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
         if (isTrusted(uri)) {
             fillHeaders(builder::setHeader);
-            getCookieHeader(getAuthentication()).ifPresent(value -> builder.setHeader(HEADER_COOKIE, value));
+            fillCookieHeader(builder::setHeader);
         }
         return builder;
     }

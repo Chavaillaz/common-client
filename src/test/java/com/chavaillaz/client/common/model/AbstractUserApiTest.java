@@ -28,12 +28,15 @@ import static com.github.tomakehurst.wiremock.client.WireMock.temporaryRedirect;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
+import static com.github.tomakehurst.wiremock.http.Fault.EMPTY_RESPONSE;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.concurrent.CompletableFuture.allOf;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
+import static org.apache.commons.lang3.exception.ExceptionUtils.getStackTrace;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.junit.jupiter.api.Named.named;
@@ -41,6 +44,7 @@ import static org.junit.jupiter.api.Named.named;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringWriter;
 import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -67,6 +71,11 @@ import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.Appender;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.WriterAppender;
+import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -506,6 +515,68 @@ public abstract class AbstractUserApiTest {
                     .extracting(User::getUsername)
                     .isEqualTo("Cookie");
         }
+    }
+
+    @Test
+    @DisplayName("Leaves out the user name and the password of the base URL, even one that no URL can have")
+    void testBaseUrlWithPassword(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(okJson("{}")));
+        String baseUrl = "http://chuck:se^cret@localhost:" + wiremock.getHttpPort();
+
+        try (UserApi api = newUserApi(baseUrl, CREDENTIALS, null)) {
+            api.getUser().join();
+        }
+
+        verify(getRequestedFor(urlEqualTo(URL_USER))
+                .withHeader("Authorization", equalTo("Bearer token"))
+                .withHeader("Cookie", equalTo("session=abc")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("credentialsWithLineBreak")
+    @DisplayName("Does not show a credential with a line break when it fails")
+    void testCredentialWithLineBreak(Authentication authentication, WireMockRuntimeInfo wiremock) throws IOException {
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), authentication, null)) {
+            // Apache HTTP sends a space instead of the line break, without failing
+            Throwable failure = catchThrowable(() -> api.getUser().join());
+
+            assertThat(getStackTrace(failure)).doesNotContain("secret");
+        }
+    }
+
+    static Stream<Named<Authentication>> credentialsWithLineBreak() {
+        return Stream.of(
+                named("Authorization", newAuthentication(Map.of("Authorization", "Bearer secret\n"), Map.of())),
+                named("Header of its own", newAuthentication(Map.of("X-Api-Key", "secret\n"), Map.of())),
+                named("Cookie", newAuthentication(Map.of(), Map.of("session", "secret\n"))));
+    }
+
+    @Test
+    @DisplayName("Logs no credential")
+    void testLogsWithoutCredentials(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_AVATAR).willReturn(aResponse().withFault(EMPTY_RESPONSE)));
+        StringWriter logs = new StringWriter();
+        Appender appender = WriterAppender.createAppender(null, null, logs, "Logs", false, true);
+        appender.start();
+        LoggerConfig logger = new LoggerConfig("com.chavaillaz.client.common", Level.ALL, false);
+        logger.addAppender(appender, null, null);
+        LoggerContext context = LoggerContext.getContext(false);
+        context.getConfiguration().addLogger(logger.getName(), logger);
+        context.updateLoggers();
+        Authentication authentication = newAuthentication(
+                Map.of("Authorization", "Bearer secret", "X-Api-Key", "secret"), Map.of("session", "secret"));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), authentication, null)) {
+            api.getUser().join();
+            assertThat(api.getAvatar())
+                    .failsWithin(Duration.ofSeconds(30))
+                    .withThrowableOfType(ExecutionException.class);
+        } finally {
+            context.getConfiguration().removeLogger(logger.getName());
+            context.updateLoggers();
+        }
+
+        assertThat(logs.toString()).contains("WireMock").doesNotContain("secret");
     }
 
     @Test

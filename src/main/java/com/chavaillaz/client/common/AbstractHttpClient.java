@@ -1,5 +1,6 @@
 package com.chavaillaz.client.common;
 
+import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 import static java.lang.String.CASE_INSENSITIVE_ORDER;
 import static java.net.URLEncoder.encode;
@@ -8,6 +9,7 @@ import static java.util.Locale.ROOT;
 import static java.util.regex.Matcher.quoteReplacement;
 import static java.util.regex.Pattern.CASE_INSENSITIVE;
 import static lombok.AccessLevel.PROTECTED;
+import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.apache.commons.lang3.StringUtils.containsAny;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.lowerCase;
@@ -71,8 +73,9 @@ public abstract class AbstractHttpClient {
 
     private static final Pattern FULL_URL = Pattern.compile("^https?://", CASE_INSENSITIVE);
 
-    // A host is matched to be left as it is: the name of one outside ASCII is encoded in another way
-    private static final Pattern HOST_OR_NOT_ASCII = Pattern.compile("(^https?://[^/?#]*)|[^\\p{ASCII}]+", CASE_INSENSITIVE);
+    // A host is matched to be left as it is: the name of one outside ASCII is encoded in another way. The user name and
+    // the password before it are left out: no HTTP client sends them, but every message naming the URL would show them.
+    private static final Pattern HOST_OR_NOT_ASCII = Pattern.compile("(^[^/?#]*//)(?:[^/?#]*@)?([^/?#]*)|[^\\p{ASCII}]+");
 
     private static final Pattern PORT = Pattern.compile(":\\d+$");
 
@@ -118,6 +121,7 @@ public abstract class AbstractHttpClient {
      * value already encoded.
      * One slash joins the base URL and a path, whether one of them has it, both or none.
      * Text outside ASCII is encoded in UTF-8 wherever it is, but for the name of the host.
+     * The user name and the password that a URL can have before its host are left out.
      * Note that by giving a full URL (starting with {@code http://} or {@code https://}) it will not add the base URL
      * to it.
      *
@@ -147,7 +151,7 @@ public abstract class AbstractHttpClient {
         String fullUrl = FULL_URL.matcher(url).find() ? path : join(this.baseUrl, path);
         return URI.create(HOST_OR_NOT_ASCII.matcher(fullUrl).replaceAll(text -> text.group(1) == null
                 ? encode(text.group(), UTF_8)
-                : quoteReplacement(text.group())));
+                : quoteReplacement(text.group(1) + text.group(2))));
     }
 
     private static String join(String baseUrl, String path) {
@@ -169,7 +173,7 @@ public abstract class AbstractHttpClient {
      */
     protected boolean isTrusted(URI url) {
         String origin = origin(url);
-        String service = origin(URI.create(this.baseUrl));
+        String service = origin(url(EMPTY));
         return origin.equals(service)
                 || origin.startsWith("https:") && service.startsWith("http:") && host(origin).equals(host(service));
     }
@@ -191,12 +195,33 @@ public abstract class AbstractHttpClient {
      * {@code getCredentialHeaders()}.
      *
      * @param setHeader The function setting a header of the request
+     * @throws IllegalArgumentException If the HTTP client refuses a header, whose value the message does not show
      */
     protected void fillHeaders(BiConsumer<String, String> setHeader) {
         getAuthentication().fillHeaders((name, value) -> {
             credentialHeaders.add(name);
-            setHeader.accept(name, value);
+            setCredential(setHeader, name, value);
         });
+    }
+
+    /**
+     * Fills the {@code Cookie} header of a request with the cookies of the authentication, if it has any.
+     *
+     * @param setHeader The function setting a header of the request
+     * @throws IllegalArgumentException If the HTTP client refuses the header, whose value the message does not show
+     */
+    protected void fillCookieHeader(BiConsumer<String, String> setHeader) {
+        getCookieHeader(getAuthentication()).ifPresent(value -> setCredential(setHeader, HEADER_COOKIE, value));
+    }
+
+    private static void setCredential(BiConsumer<String, String> setHeader, String name, String value) {
+        try {
+            setHeader.accept(name, value);
+        } catch (IllegalArgumentException e) {
+            // Without the exception of the HTTP client, whose message shows the value
+            throw new IllegalArgumentException("The HTTP client refuses the header " + name + " of the authentication, "
+                    + "for its name or for a character of its value, such as a line break");
+        }
     }
 
     /**

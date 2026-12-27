@@ -1,6 +1,5 @@
 package com.chavaillaz.client.common.vertx;
 
-import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
 import static io.vertx.core.http.HttpHeaders.CONTENT_LENGTH;
 import static io.vertx.core.http.HttpHeaders.TRANSFER_ENCODING;
 import static io.vertx.core.http.HttpMethod.GET;
@@ -72,7 +71,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
                 .putHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
         if (isTrusted(uri)) {
             fillHeaders(request::putHeader);
-            getCookieHeader(getAuthentication()).ifPresent(value -> request.putHeader(HEADER_COOKIE, value));
+            fillCookieHeader(request::putHeader);
         }
         return request;
     }

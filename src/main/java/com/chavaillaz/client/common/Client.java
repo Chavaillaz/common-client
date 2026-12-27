@@ -39,6 +39,7 @@ public interface Client<I> {
      *
      * @param token The access token
      * @return The current client instance
+     * @throws IllegalArgumentException If the token has a line break, which no header can have
      */
     I withTokenAuthentication(String token);
 
