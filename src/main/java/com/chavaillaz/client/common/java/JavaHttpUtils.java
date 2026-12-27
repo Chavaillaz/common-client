@@ -34,13 +34,14 @@ public final class JavaHttpUtils {
     /**
      * Creates a new asynchronous Java HTTP client builder with default configuration (30 seconds timeout to connect).
      * The client has no limit on the silence of a service, which {@link AbstractJavaHttpClient} gives to its requests.
+     * It forgets the cookies a service sets: give the builder a {@code cookieHandler}, such as a {@link CookieManager},
+     * to send them back with the next requests.
      *
      * @param proxy The proxy configuration
      * @return The corresponding client
      */
     public static HttpClient.Builder defaultHttpClientBuilder(@Nullable ProxyConfiguration proxy) {
         return HttpClient.newBuilder()
-                .cookieHandler(new CookieManager())
                 .proxy(Optional.ofNullable(proxy)
                         .map(config -> ProxySelector.of(new InetSocketAddress(config.getHost(), config.getPort())))
                         .orElse(ProxySelector.getDefault()))

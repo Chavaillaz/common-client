@@ -10,6 +10,7 @@ import java.util.Optional;
 import io.vertx.core.MultiMap;
 import io.vertx.core.net.ProxyOptions;
 import io.vertx.ext.web.client.WebClientOptions;
+import io.vertx.ext.web.client.WebClientSession;
 import io.vertx.ext.web.multipart.MultipartForm;
 import lombok.SneakyThrows;
 import org.jspecify.annotations.Nullable;
@@ -28,6 +29,8 @@ public final class VertxUtils {
 
     /**
      * Creates new options for Vert.x web client with default configuration (30 seconds timeout).
+     * The client forgets the cookies a service sets: wrap it in a {@link WebClientSession} to send them back with the next
+     * requests.
      *
      * @param proxy The proxy configuration
      * @return The corresponding options

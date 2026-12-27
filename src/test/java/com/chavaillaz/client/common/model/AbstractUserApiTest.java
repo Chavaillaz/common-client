@@ -146,6 +146,14 @@ public abstract class AbstractUserApiTest {
     protected abstract UserApi newUserApiWithoutRedirects(String baseUrl);
 
     /**
+     * Creates the API of users keeping the cookies of the service from one request to the next.
+     *
+     * @param baseUrl The base URL of the service
+     * @return The API of users
+     */
+    protected abstract UserApi newUserApiWithSession(String baseUrl);
+
+    /**
      * Tells whether the client can abort a request under way.
      *
      * @return {@code true} if it can, {@code false} if the request goes on
@@ -515,6 +523,33 @@ public abstract class AbstractUserApiTest {
                     .extracting(User::getUsername)
                     .isEqualTo("Cookie");
         }
+    }
+
+    @Test
+    @DisplayName("Forgets the cookies of the service, sending only the ones the authentication fills")
+    void testCookiesOfService(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(okJson("{}").withHeader("Set-Cookie", "JSESSIONID=node01; Path=/")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), CREDENTIALS, null)) {
+            api.getUser().join();
+            api.getUser().join();
+        }
+
+        verify(2, getRequestedFor(urlEqualTo(URL_USER)).withHeader("Cookie", equalTo("session=abc")));
+    }
+
+    @Test
+    @DisplayName("Sends the service its cookies back when the application keeps a session")
+    void testCookiesOfSession(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(okJson("{}").withHeader("Set-Cookie", "JSESSIONID=node01; Path=/")));
+
+        try (UserApi api = newUserApiWithSession(wiremock.getHttpBaseUrl())) {
+            api.getUser().join();
+            api.getUser().join();
+        }
+
+        verify(1, getRequestedFor(urlEqualTo(URL_USER)).withoutHeader("Cookie"));
+        verify(1, getRequestedFor(urlEqualTo(URL_USER)).withHeader("Cookie", equalTo("JSESSIONID=node01")));
     }
 
     @Test

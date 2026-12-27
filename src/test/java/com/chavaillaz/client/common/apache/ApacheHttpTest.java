@@ -67,6 +67,8 @@ import org.apache.hc.client5.http.async.methods.SimpleRequestBuilder;
 import org.apache.hc.client5.http.auth.AuthScope;
 import org.apache.hc.client5.http.auth.UsernamePasswordCredentials;
 import org.apache.hc.client5.http.config.TlsConfig;
+import org.apache.hc.client5.http.cookie.BasicCookieStore;
+import org.apache.hc.client5.http.cookie.CookieStore;
 import org.apache.hc.client5.http.impl.LaxRedirectStrategy;
 import org.apache.hc.client5.http.impl.async.CloseableHttpAsyncClient;
 import org.apache.hc.client5.http.impl.async.HttpAsyncClients;
@@ -74,6 +76,7 @@ import org.apache.hc.client5.http.impl.auth.BasicCredentialsProvider;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManager;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
 import org.apache.hc.client5.http.nio.AsyncConnectionEndpoint;
+import org.apache.hc.client5.http.protocol.HttpClientContext;
 import org.apache.hc.core5.concurrent.FutureCallback;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.protocol.HttpContext;
@@ -116,6 +119,21 @@ class ApacheHttpTest extends AbstractUserApiTest {
     @Override
     protected UserApi newUserApiWithoutRedirects(String baseUrl) {
         return new ApacheHttpUserApi(defaultHttpClientBuilder(null).disableRedirectHandling().build(), baseUrl, new AnonymousAuthentication());
+    }
+
+    @Override
+    protected UserApi newUserApiWithSession(String baseUrl) {
+        CookieStore session = new BasicCookieStore();
+        return new ApacheHttpUserApi(defaultHttpClientBuilder(null).build(), baseUrl, new AnonymousAuthentication()) {
+
+            @Override
+            protected HttpContext createContext() {
+                HttpClientContext context = (HttpClientContext) super.createContext();
+                context.setCookieStore(session);
+                return context;
+            }
+
+        };
     }
 
     @ParameterizedTest
