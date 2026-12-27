@@ -1,5 +1,7 @@
 package com.chavaillaz.client.common.security;
 
+import static org.apache.commons.lang3.StringUtils.containsAny;
+
 import java.util.function.BiConsumer;
 
 import lombok.Getter;
@@ -16,8 +18,13 @@ public class TokenAuthentication extends AnonymousAuthentication {
      * Creates a bearer authentication with the given token.
      *
      * @param token The token to authenticate with
+     * @throws IllegalArgumentException If the token has a line break, which no header can have
      */
     public TokenAuthentication(String token) {
+        if (containsAny(token, '\r', '\n')) {
+            // Without repeating the token
+            throw new IllegalArgumentException("Token with a line break, such as the one at the end of the file it was read from");
+        }
         this.token = token;
     }
 

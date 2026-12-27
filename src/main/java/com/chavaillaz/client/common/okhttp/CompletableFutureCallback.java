@@ -36,7 +36,8 @@ public class CompletableFutureCallback implements Callback {
 
     @Override
     public void onResponse(Call call, Response response) {
-        log.debug("{} completed: {}", call.request(), response);
+        // Not the whole request, whose text has the headers of the authentication
+        log.debug("Request {} {} completed: {}", call.request().method(), call.request().url(), response);
         try {
             Response received = response;
             if (response.code() >= 400) {
@@ -57,7 +58,7 @@ public class CompletableFutureCallback implements Callback {
 
     @Override
     public void onFailure(Call call, IOException exception) {
-        log.debug("{} failed: {}", call.request(), exception.getMessage());
+        log.debug("Request {} {} failed: {}", call.request().method(), call.request().url(), exception.getMessage());
         future.completeExceptionally(exception);
     }
 

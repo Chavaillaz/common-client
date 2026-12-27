@@ -1,6 +1,7 @@
 package com.chavaillaz.client.common.apache;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.apache.commons.lang3.StringUtils.substringBeforeLast;
 import static org.apache.hc.core5.http.ContentType.MULTIPART_FORM_DATA;
 import static org.apache.hc.core5.http.Method.CONNECT;
@@ -266,7 +267,7 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      */
     protected void addCookie(CookieStore store, String key, String value) {
         BasicClientCookie cookie = new BasicClientCookie(key, value);
-        cookie.setDomain(URI.create(getBaseUrl()).getHost());
+        cookie.setDomain(url(EMPTY).getHost());
         cookie.setPath("/");
         store.addCookie(cookie);
     }

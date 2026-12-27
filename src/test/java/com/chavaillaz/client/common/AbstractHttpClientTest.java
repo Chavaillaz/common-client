@@ -47,6 +47,7 @@ import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.exception.SerializationException;
 import com.chavaillaz.client.common.model.User;
 import com.chavaillaz.client.common.security.AnonymousAuthentication;
+import com.chavaillaz.client.common.security.TokenAuthentication;
 
 @DisplayName("AbstractHttpClient")
 class AbstractHttpClientTest {
@@ -115,6 +116,30 @@ class AbstractHttpClientTest {
     @DisplayName("Encodes in UTF-8 what the base URL and a path have outside ASCII, but for the name of a host")
     void testUrlOutsideAscii(String baseUrl, String path, String url) {
         assertThat(newClient(baseUrl).url(path)).hasToString(url);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://chuck:p@ss@localhost:8080/api, /users, http://localhost:8080/api/users",
+            "http://localhost:8080, HTTPS://chuck@other.host/users?mail=chuck@other.host, HTTPS://other.host/users?mail=chuck@other.host",
+            "http://localhost:8080, /users/@chuck, http://localhost:8080/users/@chuck"
+    })
+    @DisplayName("Leaves out the user name and the password of a URL, which the messages would show")
+    void testUrlWithUserName(String baseUrl, String path, String url) {
+        assertThat(newClient(baseUrl).url(path)).hasToString(url);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            " http://chuck:password@localhost",
+            "\uFEFFhttp://chuck:password@localhost",
+            "http://chuck:password@local host"
+    })
+    @DisplayName("Does not show the password of a URL that is not valid")
+    void testInvalidUrlWithPassword(String baseUrl) {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> newClient(baseUrl).url("/users"))
+                .withMessageNotContaining("password");
     }
 
     @ParameterizedTest
@@ -253,6 +278,22 @@ class AbstractHttpClientTest {
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> client.url("/users/{0}/groups/{1}", "chuck"))
                 .withMessage("No parameter for {1} in /users/{0}/groups/{1}");
+    }
+
+    @Test
+    @DisplayName("Names the header of the authentication which the HTTP client refuses, without showing its value")
+    void testRefusedHeader() {
+        AbstractHttpClient client = new AbstractHttpClient("http://localhost:8080", new TokenAuthentication("Token")) {
+            // Nothing more than what every client has
+        };
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> client.fillHeaders((name, value) -> {
+                    throw new IllegalArgumentException("Invalid value: " + value);
+                }))
+                .withMessageContaining("Authorization")
+                .withMessageNotContaining("Token")
+                .withNoCause();
     }
 
     @Test

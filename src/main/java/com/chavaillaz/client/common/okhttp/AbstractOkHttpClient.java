@@ -1,7 +1,6 @@
 package com.chavaillaz.client.common.okhttp;
 
 import static com.chavaillaz.client.common.okhttp.OkHttpUtils.getBodyOrError;
-import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 
 import java.io.IOException;
@@ -91,7 +90,7 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
                 .header(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
         if (isTrusted(uri)) {
             fillHeaders(requestBuilder::header);
-            getCookieHeader(getAuthentication()).ifPresent(value -> requestBuilder.header(HEADER_COOKIE, value));
+            fillCookieHeader(requestBuilder::header);
         }
         return requestBuilder;
     }

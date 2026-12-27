@@ -100,6 +100,8 @@ personal access token (classic) with the `read:packages` scope, which goes in th
 - Create the authentication method for your service (in case it does not already exist) by extending
   [Authentication](src/main/java/com/chavaillaz/client/common/security/Authentication.java)
     - Presently, there are token and password authentications available
+    - No message and no log of the library shows what it fills. At `TRACE` level, the log has the whole JSON sent and
+      received, whatever it holds
 - Create an implementation of your interfaces by extending the available abstract classes for each HTTP client, such as
   [JavaHttpUserApi](src/test/java/com/chavaillaz/client/common/java/JavaHttpUserApi.java)
     - For Apache HTTP:
@@ -196,6 +198,8 @@ follows, which no compiler tells:
   of files, and OkHttp sent it as `multipart/form-data`: a service reading only that one needs a `MultipartBody`
   instead of `OkHttpUtils.formData`.
 - **A user name and a password are encoded in UTF-8**, where Java 17 took the charset of the machine.
+- **A token with a line break is refused** with an `IllegalArgumentException`, even if the break is only the one ending
+  the file it was read from. Apache HTTP sent the token without it.
 - **Every client sends the name of a file alike.** A quote, a backslash or a control character in it is
   percent-encoded, `%22` for a quote, where each client had its own way.
 
