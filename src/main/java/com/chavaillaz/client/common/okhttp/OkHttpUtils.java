@@ -2,6 +2,7 @@ package com.chavaillaz.client.common.okhttp;
 
 import static com.chavaillaz.client.common.utility.Utils.encodePartName;
 import static com.chavaillaz.client.common.utility.Utils.getContentType;
+import static java.net.InetSocketAddress.createUnresolved;
 import static java.net.Proxy.Type.HTTP;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -9,6 +10,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
+import java.net.SocketAddress;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -39,6 +41,7 @@ public final class OkHttpUtils {
      * Creates a new asynchronous OkHttp HTTP client builder with default configuration (30 seconds timeout).
      * The client forgets the cookies a service sets: give the builder a {@code cookieJar} to send them back with the next
      * requests, in place of the ones of the authentication.
+     * It follows a proxy that moves to another address.
      *
      * @param proxy The proxy configuration
      * @return The corresponding client
@@ -46,11 +49,26 @@ public final class OkHttpUtils {
     public static OkHttpClient.Builder defaultHttpClientBuilder(@Nullable ProxyConfiguration proxy) {
         return new OkHttpClient.Builder()
                 .proxy(Optional.ofNullable(proxy)
-                        .map(config -> new Proxy(HTTP, new InetSocketAddress(config.getHost(), config.getPort())))
+                        .map(OkHttpUtils::newProxy)
                         .orElse(null))
                 .connectTimeout(Duration.ofSeconds(30))
                 .readTimeout(Duration.ofSeconds(30))
                 .callTimeout(Duration.ofSeconds(0));
+    }
+
+    /**
+     * Creates a proxy that looks up its name each time its address is asked for. OkHttp would do so itself with an
+     * unresolved address, but its {@code JAVA_NET_AUTHENTICATOR} fails with one.
+     */
+    private static Proxy newProxy(ProxyConfiguration config) {
+        return new Proxy(HTTP, createUnresolved(config.getHost(), config.getPort())) {
+
+            @Override
+            public SocketAddress address() {
+                return new InetSocketAddress(config.getHost(), config.getPort());
+            }
+
+        };
     }
 
     /**

@@ -1,10 +1,15 @@
 package com.chavaillaz.client.common.java;
 
+import static com.chavaillaz.client.common.java.JavaHttpUtils.defaultHttpClientBuilder;
 import static com.chavaillaz.client.common.java.JavaHttpUtils.mimeMultipartData;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.URI;
 import java.net.http.HttpRequest.BodyPublisher;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
@@ -22,8 +27,20 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.chavaillaz.client.common.utility.ProxyConfiguration;
+
 @DisplayName("JavaHttpUtils")
 class JavaHttpUtilsTest {
+
+    @Test
+    @DisplayName("Leaves the name of a proxy for the client to look up")
+    void testProxyName() {
+        ProxySelector selector = defaultHttpClientBuilder(ProxyConfiguration.from("localhost", 3128)).build().proxy().orElseThrow();
+
+        assertThat(selector.select(URI.create("http://users.corp")))
+                .extracting(Proxy::address)
+                .containsExactly(InetSocketAddress.createUnresolved("localhost", 3128));
+    }
 
     @Test
     @DisplayName("Gives the length of the multipart body it builds")

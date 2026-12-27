@@ -1,11 +1,14 @@
 package com.chavaillaz.client.common.okhttp;
 
 import static com.chavaillaz.client.common.okhttp.AbstractOkHttpClient.MEDIA_TYPE_JSON;
+import static com.chavaillaz.client.common.okhttp.OkHttpUtils.defaultHttpClientBuilder;
 import static com.chavaillaz.client.common.okhttp.OkHttpUtils.getBody;
 import static com.chavaillaz.client.common.okhttp.OkHttpUtils.getBodyOrError;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
 
 import okhttp3.MediaType;
 import okhttp3.Protocol;
@@ -20,8 +23,20 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.chavaillaz.client.common.utility.ProxyConfiguration;
+
 @DisplayName("OkHttpUtils")
 class OkHttpUtilsTest {
+
+    @Test
+    @DisplayName("Looks up the name of a proxy each time its address is asked for")
+    void testProxyName() {
+        Proxy proxy = defaultHttpClientBuilder(ProxyConfiguration.from("localhost", 3128)).build().proxy();
+
+        assertThat(proxy.address())
+                .isEqualTo(new InetSocketAddress("localhost", 3128))
+                .isNotSameAs(proxy.address());
+    }
 
     private static Response response(ResponseBody body) {
         return new Response.Builder()
