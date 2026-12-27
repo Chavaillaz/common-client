@@ -859,4 +859,18 @@ public abstract class AbstractUserApiTest {
                 .containsExactly("theme=Zoë & 日本 €");
     }
 
+    @Test
+    @DisplayName("Sends the entries of a form whose keys only differ by their case")
+    void testUpdatePreferencesDifferingByCase(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(post(URL_PREFERENCES).willReturn(noContent()));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            api.updatePreferences(Map.of("theme", "dark", "Theme", "light")).join();
+        }
+
+        verify(postRequestedFor(urlEqualTo(URL_PREFERENCES))
+                .withFormParam("theme", equalTo("dark"))
+                .withFormParam("Theme", equalTo("light")));
+    }
+
 }
