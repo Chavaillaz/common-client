@@ -38,6 +38,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JavaType;
 
 import com.chavaillaz.client.common.exception.ClientException;
 import com.chavaillaz.client.common.exception.DeserializationException;
@@ -332,6 +333,25 @@ class AbstractHttpClientTest {
         assertThatExceptionOfType(DeserializationException.class)
                 .isThrownBy(() -> client.deserialize("[]", new TypeReference<Map<String, User>>() {}))
                 .withMessageContaining("User");
+    }
+
+    @Test
+    @DisplayName("Keeps the exception of an implementation having its own way to deserialize")
+    void testDeserializeFailureOfImplementation() {
+        JavaType type = client.getObjectMapper().constructType(User.class);
+        DeserializationException failure = new DeserializationException("Content", type, new Exception("Root")) {};
+        AbstractHttpClient implementation = new AbstractHttpClient("http://service", new AnonymousAuthentication()) {
+
+            @Override
+            public <T> T deserialize(@Nullable String content, JavaType type) {
+                throw failure;
+            }
+
+        };
+
+        assertThatExceptionOfType(DeserializationException.class)
+                .isThrownBy(() -> implementation.deserialize("GET", "http://service/user", "Content", type))
+                .isSameAs(failure);
     }
 
     @Test

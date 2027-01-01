@@ -1,5 +1,7 @@
 package com.chavaillaz.client.common.exception;
 
+import static org.apache.commons.lang3.StringUtils.SPACE;
+
 import java.io.Serial;
 import java.text.MessageFormat;
 
@@ -23,8 +25,20 @@ public class DeserializationException extends ClientException {
      * @param exception The exception thrown by Jackson
      */
     public DeserializationException(String content, JavaType type, Throwable exception) {
-        super(errorMessage(content, type.getTypeName()), exception);
+        super(errorMessage(content, type.toCanonical()), exception);
         this.content = content;
+    }
+
+    /**
+     * Creates a new deserialization exception, naming the request whose response has the content.
+     *
+     * @param method    The request HTTP method
+     * @param url       The request URL
+     * @param exception The exception of the content itself
+     */
+    public DeserializationException(String method, String url, DeserializationException exception) {
+        super(exception.getMessage() + " for " + method + SPACE + url, exception.getCause());
+        this.content = exception.getContent();
     }
 
     /**

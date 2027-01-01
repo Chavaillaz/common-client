@@ -344,6 +344,33 @@ public abstract class AbstractHttpClient {
     }
 
     /**
+     * Deserializes the JSON content of a response to the given type, or fails with an exception naming the request.
+     *
+     * @param method  The request method
+     * @param url     The request URL
+     * @param content The object to deserialize
+     * @param type    The object class type
+     * @param <T>     The object type
+     * @return The object instance of the given type, or {@code null} for a blank content or the {@link Void} type
+     */
+    protected <T> @Nullable T deserialize(String method, String url, @Nullable String content, JavaType type) {
+        try {
+            return deserialize(content, type);
+        } catch (DeserializationException e) {
+            throw named(method, url, e);
+        }
+    }
+
+    /**
+     * Gives the exception naming the request, or the same one if it is of an implementation, whose type callers expect.
+     */
+    private static DeserializationException named(String method, String url, DeserializationException exception) {
+        return exception.getClass() == DeserializationException.class
+                ? new DeserializationException(method, url, exception)
+                : exception;
+    }
+
+    /**
      * Serializes an object to JSON.
      *
      * @param content The object to serialize
@@ -477,6 +504,10 @@ public abstract class AbstractHttpClient {
     private static Throwable failure(String method, String url, Throwable failure) {
         if (failure instanceof CompletionException && failure.getCause() != null) {
             return failure(method, url, failure.getCause());
+        }
+        if (failure instanceof DeserializationException unreadable) {
+            // The body of an error, which an override of responseException reads
+            return named(method, url, unreadable);
         }
         return failure instanceof ClientException || failure instanceof Error
                 ? failure

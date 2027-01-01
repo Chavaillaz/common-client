@@ -129,8 +129,7 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      */
     protected <T> CompletableFuture<@Nullable T> sendAsync(SimpleRequestBuilder requestBuilder, JavaType returnType) {
         SimpleHttpRequest request = requestBuilder.build();
-        return read(sendAsyncBase(requestBuilder), response ->
-                deserialize(checkRedirect(request, response, returnType.getRawClass()).getBodyText(), returnType));
+        return read(sendAsyncBase(requestBuilder), response -> handleResponse(request, response, returnType));
     }
 
     /**
@@ -194,6 +193,11 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
     private static SimpleHttpResponse checkRedirect(SimpleHttpRequest request, SimpleHttpResponse response, Class<?> type) {
         checkRedirect(request.getMethod(), url(request), response.getCode(), getHeader(response, HEADER_LOCATION), type);
         return response;
+    }
+
+    private <T> @Nullable T handleResponse(SimpleHttpRequest request, SimpleHttpResponse response, JavaType type) {
+        String body = checkRedirect(request, response, type.getRawClass()).getBodyText();
+        return deserialize(request.getMethod(), url(request), body, type);
     }
 
     private static @Nullable String getHeader(MessageHeaders message, String name) {
@@ -281,8 +285,7 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
                 .build();
         CompletableFuture<SimpleHttpResponse> exchange = new CompletableFuture<>();
         AsyncRequestProducer producer = new BasicRequestProducer(request, new MultipartProducer(content, exchange));
-        return read(execute(request, producer, exchange), response ->
-                deserialize(checkRedirect(request, response, returnType.getRawClass()).getBodyText(), returnType));
+        return read(execute(request, producer, exchange), response -> handleResponse(request, response, returnType));
     }
 
     /**
