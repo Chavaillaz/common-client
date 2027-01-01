@@ -130,6 +130,7 @@ public final class ApacheHttpUtils {
 
     /**
      * Creates the HTTP parameters for form data using a map of key value representing the data to send.
+     * The request has to declare it, with {@code HEADER_CONTENT_FORM} as {@code Content-Type}.
      *
      * @param data The data to format and send as form data
      * @return The corresponding parameters

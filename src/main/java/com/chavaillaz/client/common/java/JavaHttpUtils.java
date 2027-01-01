@@ -52,6 +52,7 @@ public final class JavaHttpUtils {
 
     /**
      * Creates a body publisher for form data using a map of key value representing the data to send.
+     * The request has to declare it, with {@code HEADER_CONTENT_FORM} as {@code Content-Type}.
      *
      * @param data The data to format and send as form data
      * @return The corresponding body publisher
@@ -63,6 +64,7 @@ public final class JavaHttpUtils {
     /**
      * Creates a body publisher for a multipart content, which reads the files each time it is sent rather than holding
      * them in memory. The request fails if a file is missing then, or shorter than it is now.
+     * Its {@code Content-Type} has to be {@code multipart/form-data; boundary=} followed by the same boundary.
      *
      * @param data     The data to store in the request
      * @param boundary The boundary to separate them

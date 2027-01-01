@@ -68,6 +68,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
 
     /**
      * Creates a request based on the given URL and replaces the parameters in it by the given ones.
+     * The request is declared as JSON: replace its {@code Content-Type} for another body, such as a form.
      *
      * @param method     The HTTP method for the request to build
      * @param url        The URL with possible parameters in it (using braces)
