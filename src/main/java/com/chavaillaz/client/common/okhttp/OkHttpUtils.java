@@ -137,7 +137,7 @@ public final class OkHttpUtils {
      * @param data The data to format and send as form data
      * @return The corresponding request body, URL-encoded in UTF-8
      */
-    public static RequestBody formData(Map<Object, Object> data) {
+    public static RequestBody formData(Map<?, ?> data) {
         FormBody.Builder form = new FormBody.Builder(UTF_8);
         data.forEach((key, value) -> form.add(key.toString(), value.toString()));
         return form.build();

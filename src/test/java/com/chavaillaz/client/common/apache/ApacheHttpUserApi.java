@@ -70,7 +70,7 @@ public class ApacheHttpUserApi extends AbstractApacheHttpClient implements UserA
     }
 
     @Override
-    public CompletableFuture<Void> updatePreferences(Map<Object, Object> preferences) {
+    public CompletableFuture<Void> updatePreferences(Map<String, String> preferences) {
         return sendAsync(requestBuilder(post(), URL_PREFERENCES)
                 .setHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_FORM)
                 .addParameters(formData(preferences)), Void.class);
