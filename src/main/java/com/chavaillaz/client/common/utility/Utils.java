@@ -6,7 +6,6 @@ import static java.util.Objects.requireNonNullElse;
 import static java.util.Optional.ofNullable;
 import static java.util.stream.Collectors.joining;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
@@ -62,12 +61,7 @@ public final class Utils {
      * @throws IOException If some I/O error occurs when reading the input stream
      */
     public static String readInputStream(InputStream inputStream, Charset charset) throws IOException {
-        ByteArrayOutputStream result = new ByteArrayOutputStream();
-        byte[] buffer = new byte[1024];
-        for (int length; (length = inputStream.read(buffer)) != -1; ) {
-            result.write(buffer, 0, length);
-        }
-        return result.toString(charset);
+        return new String(inputStream.readAllBytes(), charset);
     }
 
     /**
@@ -79,20 +73,9 @@ public final class Utils {
      * @return the corresponding {@link String}
      */
     public static String encodeQuery(Map<?, ?> data) {
-        StringBuilder result = new StringBuilder();
-        data.forEach((key, value) -> {
-            if (!result.isEmpty()) {
-                result.append("&");
-            }
-            String encodedName = encode(key.toString(), UTF_8);
-            String encodedValue = encode(value.toString(), UTF_8);
-            result.append(encodedName);
-            if (encodedValue != null) {
-                result.append("=");
-                result.append(encodedValue);
-            }
-        });
-        return result.toString();
+        return data.entrySet().stream()
+                .map(entry -> encode(entry.getKey().toString(), UTF_8) + "=" + encode(entry.getValue().toString(), UTF_8))
+                .collect(joining("&"));
     }
 
     /**
