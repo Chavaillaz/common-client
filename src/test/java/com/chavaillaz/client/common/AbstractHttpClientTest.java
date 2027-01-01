@@ -371,6 +371,15 @@ class AbstractHttpClientTest {
     }
 
     @Test
+    @DisplayName("Deserializes a content after the byte order mark it starts with")
+    void testDeserializeWithByteOrderMark() {
+        assertThat(client.deserialize("\uFEFF{\"username\": \"Chuck\"}", User.class))
+                .extracting(User::getUsername)
+                .isEqualTo("Chuck");
+        assertThat(client.deserialize("\uFEFF", User.class)).isNull();
+    }
+
+    @Test
     @DisplayName("Fails to deserialize an invalid content, naming it")
     void testDeserializeFailure() {
         assertThatExceptionOfType(DeserializationException.class)
