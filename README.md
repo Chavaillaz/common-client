@@ -169,7 +169,7 @@ follows, which no compiler tells:
   of the base URL, such as `2/users` after `https://host/api/v`, has to give the whole segment.
 - **The credentials only go to the service**, no longer to whatever host a whole URL names, or a redirect. A service
   writing its URLs with another address than the base URL needs an override of `isTrusted`. With Vert.x, the limit and
-  the handler an application gives its client for redirects do not count for a request having credentials.
+  the handler an application gives its client for redirects do not count.
 - **Java HTTP forgets the cookies a service sets**: neither its next requests nor the one a redirect leads to have
   them. The three others never kept them from one request to the next. An application that needs a session asks its
   client for it, as the documentation of each `defaultHttpClientBuilder`, and of `defaultWebClientOptions` for Vert.x,

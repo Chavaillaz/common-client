@@ -4,6 +4,7 @@ import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 import static java.lang.String.CASE_INSENSITIVE_ORDER;
 import static java.net.URLEncoder.encode;
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Locale.ROOT;
 import static java.util.regex.Matcher.quoteReplacement;
@@ -24,6 +25,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +76,8 @@ public abstract class AbstractHttpClient {
     // A host is matched to be left as it is: the name of one outside ASCII is encoded in another way. The user name and
     // the password before it are left out: no HTTP client sends them, but every message naming the URL would show them.
     private static final Pattern HOST_OR_NOT_ASCII = Pattern.compile("(^[^/?#]*//)(?:[^/?#]*@)?([^/?#]*)|[^\\p{ASCII}]+");
+
+    private static final Pattern NOT_ASCII = Pattern.compile("[^\\p{ASCII}]+");
 
     private static final Pattern PORT = Pattern.compile(":\\d+$");
 
@@ -270,12 +274,23 @@ public abstract class AbstractHttpClient {
         try {
             return Optional.ofNullable(location)
                     .filter(text -> REDIRECTS.contains(code) && !text.isEmpty())
+                    .map(text -> NOT_ASCII.matcher(text).replaceAll(part -> encode(decode(part.group()), UTF_8)))
                     // A query alone is for the whole path, where java.net.URI would leave out its last segment
                     .map(text -> url.resolve(text.startsWith("?") ? url.getRawPath() + text : text))
                     .filter(target -> FULL_URL.matcher(target.toString()).find());
         } catch (IllegalArgumentException e) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * Decodes a part of a header, which the HTTP client gives with each byte as a character: a service writes it in
+     * UTF-8 or, if it is not valid there, in ISO-8859-1, whose characters are these ones.
+     */
+    private static String decode(String part) {
+        byte[] bytes = part.getBytes(ISO_8859_1);
+        String text = new String(bytes, UTF_8);
+        return Arrays.equals(text.getBytes(UTF_8), bytes) ? text : part;
     }
 
     private static String origin(URI url) {

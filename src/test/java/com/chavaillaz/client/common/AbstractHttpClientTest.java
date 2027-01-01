@@ -1,5 +1,6 @@
 package com.chavaillaz.client.common;
 
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.util.concurrent.CompletableFuture.completedFuture;
 import static java.util.concurrent.CompletableFuture.failedFuture;
 import static java.util.function.UnaryOperator.identity;
@@ -11,6 +12,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
+import java.nio.charset.Charset;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -200,6 +202,16 @@ class AbstractHttpClientTest {
     @DisplayName("Finds the address of a redirect, whole or relative to the URL redirected")
     void testRedirection(URI url, int code, String location, URI expected) {
         assertThat(AbstractHttpClient.redirection(url, code, location)).contains(expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UTF-8", "ISO-8859-1"})
+    @DisplayName("Finds the address of a redirect in either charset, which the HTTP client gives byte by byte")
+    void testRedirectionOutsideAscii(Charset charset) {
+        String location = new String("/été?city=Zürich".getBytes(charset), ISO_8859_1);
+
+        assertThat(AbstractHttpClient.redirection(URI.create("http://service/users/1"), 302, location))
+                .contains(URI.create("http://service/%C3%A9t%C3%A9?city=Z%C3%BCrich"));
     }
 
     @ParameterizedTest

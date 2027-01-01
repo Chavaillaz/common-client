@@ -753,6 +753,22 @@ public abstract class AbstractUserApiTest {
         verify(2, requests);
     }
 
+    @Test
+    @DisplayName("Follows a redirect whose address the service writes in plain UTF-8")
+    void testRedirectOutsideAscii(WireMockRuntimeInfo wiremock) throws IOException {
+        // WireMock writes each character of a header as a byte
+        String location = new String("/users/Zoë".getBytes(UTF_8), ISO_8859_1);
+        stubFor(get(URL_USER).willReturn(temporaryRedirect(location)));
+        // Apache HTTP asks for it as the service writes it
+        stubFor(get(urlPathMatching("/users/Zo(%C3%AB|ë)")).willReturn(okJson("{\"username\": \"Zoë\"}")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(api.getUser().join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Zoë");
+        }
+    }
+
     @ParameterizedTest
     @MethodSource("credentials")
     @DisplayName("Loses the credentials when redirected to another service, even if this one redirects it back")
