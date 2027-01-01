@@ -388,6 +388,23 @@ public abstract class AbstractUserApiTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {200, 502})
+    @DisplayName("Names the request whose answer it cannot read, by its method and its whole URL")
+    void testUnreadableResponse(int status, WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USER).willReturn(aResponse().withStatus(status).withBody("<html>Sign in</html>")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThatExceptionOfType(CompletionException.class)
+                    .isThrownBy(() -> api.getUser().join())
+                    .havingCause()
+                    .withMessageEndingWith("from <html>Sign in</html> for GET " + wiremock.getHttpBaseUrl() + URL_USER)
+                    .asInstanceOf(type(DeserializationException.class))
+                    .extracting(DeserializationException::getContent)
+                    .isEqualTo("<html>Sign in</html>");
+        }
+    }
+
     @Test
     @DisplayName("Fails when nothing listens at the address of the service")
     void testUnreachable() throws IOException {

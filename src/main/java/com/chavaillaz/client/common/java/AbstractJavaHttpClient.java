@@ -148,8 +148,12 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
      * @return A {@link CompletableFuture} with the deserialized response body
      */
     protected <T> CompletableFuture<@Nullable T> sendAsync(HttpRequest.Builder requestBuilder, JavaType returnType) {
-        return read(sendAsyncBase(requestBuilder, BodyHandlers.ofString()),
-                response -> deserialize(checkRedirect(response, returnType.getRawClass()).body(), returnType));
+        return read(sendAsyncBase(requestBuilder, BodyHandlers.ofString()), response -> deserialize(
+                response.request().method(),
+                response.request().uri().toString(),
+                checkRedirect(response, returnType.getRawClass()).body(),
+                returnType
+        ));
     }
 
     /**

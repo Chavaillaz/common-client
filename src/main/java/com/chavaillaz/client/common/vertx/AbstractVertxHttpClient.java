@@ -144,7 +144,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
         return handleAsyncBase(request, sender)
                 .thenApply(response -> checkRedirect(request, response, returnType.getRawClass()))
                 .thenApply(AbstractVertxHttpClient::text)
-                .thenApply(body -> deserialize(body, returnType));
+                .thenApply(body -> deserialize(request.method().name(), url(request), body, returnType));
     }
 
     /**

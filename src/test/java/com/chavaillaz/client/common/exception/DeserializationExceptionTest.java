@@ -2,6 +2,8 @@ package com.chavaillaz.client.common.exception;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JavaType;
@@ -21,6 +23,15 @@ class DeserializationExceptionTest {
         assertThat(exception)
                 .hasMessageContainingAll("Content", "String")
                 .cause().isSameAs(root);
+    }
+
+    @Test
+    @DisplayName("Writes a generic type as the code does")
+    void testExceptionMessageWithGenericType() {
+        JavaType type = TypeFactory.createDefaultInstance().constructCollectionType(List.class, String.class);
+
+        assertThat(new DeserializationException("Content", type, new Exception("Root")))
+                .hasMessage("Unable to deserialize type java.util.List<java.lang.String> from Content");
     }
 
     @Test

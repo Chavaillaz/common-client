@@ -216,7 +216,7 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
     protected <T> @Nullable T handleResponse(Response response, JavaType type) {
         // A response without content, such as a 204, has an empty body, from which nothing is deserialized
         try (ResponseBody body = response.body()) {
-            return deserialize(body.string(), type);
+            return deserialize(response.request().method(), url(response.request()), body.string(), type);
         } catch (IOException e) {
             throw new RequestException(response.request().method(), url(response.request()), e);
         }
