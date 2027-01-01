@@ -1,6 +1,7 @@
 package com.chavaillaz.client.common.apache;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.concurrent.CompletableFuture.failedFuture;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.apache.commons.lang3.StringUtils.substringBeforeLast;
 import static org.apache.hc.core5.http.ContentType.MULTIPART_FORM_DATA;
@@ -18,7 +19,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 
-import lombok.SneakyThrows;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.hc.client5.http.async.methods.SimpleHttpRequest;
 import org.apache.hc.client5.http.async.methods.SimpleHttpResponse;
@@ -48,6 +48,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JavaType;
 
 import com.chavaillaz.client.common.AbstractHttpClient;
+import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.security.Authentication;
 
 /**
@@ -272,17 +273,18 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      * @param <T>              The domain object type
      * @return A {@link CompletableFuture} with the deserialized domain object
      */
-    @SneakyThrows
     protected <T> CompletableFuture<@Nullable T> sendAsync(SimpleRequestBuilder requestBuilder, MultipartEntityBuilder multipartBuilder, JavaType returnType) {
         MultipartContent content = new MultipartContent();
         String boundary = RandomStringUtils.insecure().nextAlphanumeric(16);
         multipartBuilder.setBoundary(boundary);
-        try (HttpEntity entity = multipartBuilder.build()) {
-            entity.writeTo(content);
-        }
         SimpleHttpRequest request = requestBuilder
                 .setHeader(HEADER_CONTENT_TYPE, MULTIPART_FORM_DATA.getMimeType() + "; boundary=" + boundary)
                 .build();
+        try (HttpEntity entity = multipartBuilder.build()) {
+            entity.writeTo(content);
+        } catch (IOException e) {
+            return failedFuture(new RequestException(request.getMethod(), url(request), e));
+        }
         CompletableFuture<SimpleHttpResponse> exchange = new CompletableFuture<>();
         AsyncRequestProducer producer = new BasicRequestProducer(request, new MultipartProducer(content, exchange));
         return read(execute(request, producer, exchange), response -> handleResponse(request, response, returnType));

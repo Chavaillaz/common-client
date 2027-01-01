@@ -41,6 +41,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -431,6 +432,20 @@ class ApacheHttpTest extends AbstractUserApiTest {
 
                 assertThat(upload).succeedsWithin(Duration.ofSeconds(30));
             }
+        }
+    }
+
+    @Test
+    @DisplayName("Fails the future of an upload whose file is missing, rather than throwing")
+    void testMissingUpload(@TempDir Path directory) throws IOException {
+        try (UserApi api = newUserApi("http://localhost", new AnonymousAuthentication(), null)) {
+            assertThat(api.uploadAvatar(directory.resolve("avatar.txt").toFile()))
+                    .failsWithin(Duration.ofSeconds(30))
+                    .withThrowableOfType(ExecutionException.class)
+                    .havingCause()
+                    .isInstanceOf(RequestException.class)
+                    .withMessage("Request POST http://localhost/user/avatar failed")
+                    .withCauseInstanceOf(NoSuchFileException.class);
         }
     }
 
