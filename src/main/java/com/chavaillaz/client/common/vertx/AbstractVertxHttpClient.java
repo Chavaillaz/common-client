@@ -16,6 +16,7 @@ import java.net.URI;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -24,6 +25,7 @@ import java.util.regex.Pattern;
 
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
+import io.vertx.core.http.HttpClosedException;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.ext.web.client.HttpRequest;
 import io.vertx.ext.web.client.HttpResponse;
@@ -46,6 +48,8 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
     private static final Pattern CHARSET = Pattern.compile(";\\s*charset\\s*=\\s*\"?([^\\s;\"]+)", CASE_INSENSITIVE);
 
     protected final WebClient client;
+
+    private final Set<CompletableFuture<HttpResponse<Buffer>>> exchanges = ConcurrentHashMap.newKeySet();
 
     // The requests whose redirects this class follows, with how many times each is under way
     private final Map<HttpRequest<Buffer>, Integer> followed = new ConcurrentHashMap<>();
@@ -156,8 +160,11 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
     protected CompletableFuture<HttpResponse<Buffer>> handleAsyncBase(HttpRequest<Buffer> request,
                                                                       Function<HttpRequest<Buffer>, Future<HttpResponse<Buffer>>> sender) {
         boolean taken = takeRedirects(request);
+        CompletableFuture<HttpResponse<Buffer>> exchange = new CompletableFuture<>();
+        exchanges.add(exchange);
+        exchange.whenComplete((response, failure) -> exchanges.remove(exchange));
         // Composed to fail as well with what is thrown when sending the request, such as by a closed client
-        CompletableFuture<HttpResponse<Buffer>> exchange = Future.succeededFuture(request)
+        Future.succeededFuture(request)
                 .compose(sender)
                 .onComplete(result -> {
                     if (taken) {
@@ -165,8 +172,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
                     }
                 })
                 .compose(response -> follow(request, response, taken ? MAX_REDIRECTS : 0))
-                .toCompletionStage()
-                .toCompletableFuture();
+                .onComplete(exchange::complete, exchange::completeExceptionally);
         return receive(exchange, request.method().name(), url(request), response -> checkResponse(request, response));
     }
 
@@ -295,11 +301,14 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
 
     /**
      * Closes the Vert.x web client, for everything else using it as well, but not the Vert.x instance it was created
-     * with. The requests under way fail, as any later one does.
+     * with. The requests under way fail, as any later one does. If another implementation uses the client too, some of
+     * its requests under way only fail once it is closed as well.
      */
     @Override
     public void close() {
         client.close();
+        // Vert.x forgets some of the requests it is sending, without telling them
+        exchanges.forEach(exchange -> exchange.completeExceptionally(new HttpClosedException("Client closed")));
     }
 
 }
