@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.SocketAddress;
+import java.nio.file.Files;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -23,6 +24,9 @@ import okhttp3.OkHttpClient;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
+import okio.BufferedSink;
+import okio.Okio;
+import okio.Source;
 import org.jspecify.annotations.Nullable;
 
 import com.chavaillaz.client.common.utility.ProxyConfiguration;
@@ -73,7 +77,7 @@ public final class OkHttpUtils {
     }
 
     /**
-     * Creates a new multipart body with the given files.
+     * Creates a new multipart body with the given files, each of which is sent up to the length it has now.
      *
      * @param files The list of files to include
      * @return The multipart body
@@ -85,10 +89,46 @@ public final class OkHttpUtils {
 
         for (File file : files) {
             MediaType fileType = MediaType.parse(getContentType(file.toPath()));
-            multipartBuilder.addFormDataPart("file", encodePartName(file.getName()), RequestBody.create(file, fileType));
+            multipartBuilder.addFormDataPart("file", encodePartName(file.getName()), fileBody(file, fileType));
         }
 
         return multipartBuilder.build();
+    }
+
+    /**
+     * Creates the body sending a file up to the length it has now, which the request declares, even if the file grows.
+     */
+    private static RequestBody fileBody(File file, @Nullable MediaType type) {
+        long length = file.length();
+        if (length == 0) {
+            try {
+                // Not always empty: a pipe, for example, does not know its length
+                return RequestBody.create(Files.readAllBytes(file.toPath()), type);
+            } catch (IOException e) {
+                // Such as a missing file, for which the request fails
+                return RequestBody.create(file, type);
+            }
+        }
+        return new RequestBody() {
+
+            @Override
+            public @Nullable MediaType contentType() {
+                return type;
+            }
+
+            @Override
+            public long contentLength() {
+                return length;
+            }
+
+            @Override
+            public void writeTo(BufferedSink sink) throws IOException {
+                try (Source source = Okio.source(file)) {
+                    sink.write(source, length);
+                }
+            }
+
+        };
     }
 
     /**
