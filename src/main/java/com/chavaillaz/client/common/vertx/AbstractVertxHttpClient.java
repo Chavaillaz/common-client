@@ -31,6 +31,7 @@ import io.vertx.ext.web.client.HttpRequest;
 import io.vertx.ext.web.client.HttpResponse;
 import io.vertx.ext.web.client.WebClient;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JavaType;
 
 import com.chavaillaz.client.common.AbstractHttpClient;
@@ -110,6 +111,21 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
     protected <T> CompletableFuture<@Nullable T> handleAsync(HttpRequest<Buffer> request,
                                                              Function<HttpRequest<Buffer>, Future<HttpResponse<Buffer>>> sender,
                                                              Class<T> returnType) {
+        return handleAsync(request, sender, objectMapper.constructType(returnType));
+    }
+
+    /**
+     * Sends a request and returns an object of a generic type, such as {@code new TypeReference<List<User>>() {}}.
+     *
+     * @param request    The request
+     * @param sender     The function sending the request, such as {@code HttpRequest::send}
+     * @param returnType The domain object type
+     * @param <T>        The domain object type
+     * @return A {@link CompletableFuture} with the deserialized domain object
+     */
+    protected <T> CompletableFuture<@Nullable T> handleAsync(HttpRequest<Buffer> request,
+                                                             Function<HttpRequest<Buffer>, Future<HttpResponse<Buffer>>> sender,
+                                                             TypeReference<T> returnType) {
         return handleAsync(request, sender, objectMapper.constructType(returnType));
     }
 

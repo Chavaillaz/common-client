@@ -9,10 +9,12 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.http.HttpClient;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.type.TypeReference;
 
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.model.User;
@@ -40,6 +42,11 @@ public class JavaHttpUserApi extends AbstractJavaHttpClient implements UserApi {
     @Override
     public CompletableFuture<User> getGroupUser(String group, int startAt) {
         return sendAsync(requestBuilder(URL_GROUP_USER, group, startAt).GET(), User.class);
+    }
+
+    @Override
+    public CompletableFuture<List<User>> getUsers() {
+        return sendAsync(requestBuilder(URL_USERS).GET(), new TypeReference<>() {});
     }
 
     @Override

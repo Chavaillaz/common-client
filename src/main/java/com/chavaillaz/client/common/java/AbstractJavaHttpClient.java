@@ -25,6 +25,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JavaType;
 
 import com.chavaillaz.client.common.AbstractHttpClient;
@@ -123,6 +124,18 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
      * @return A {@link CompletableFuture} with the deserialized response body
      */
     protected <T> CompletableFuture<@Nullable T> sendAsync(HttpRequest.Builder requestBuilder, Class<T> returnType) {
+        return sendAsync(requestBuilder, objectMapper.constructType(returnType));
+    }
+
+    /**
+     * Sends a request and returns an object of a generic type, such as {@code new TypeReference<List<User>>() {}}.
+     *
+     * @param requestBuilder The request builder
+     * @param returnType     The content type of the content received
+     * @param <T>            The content type
+     * @return A {@link CompletableFuture} with the deserialized response body
+     */
+    protected <T> CompletableFuture<@Nullable T> sendAsync(HttpRequest.Builder requestBuilder, TypeReference<T> returnType) {
         return sendAsync(requestBuilder, objectMapper.constructType(returnType));
     }
 

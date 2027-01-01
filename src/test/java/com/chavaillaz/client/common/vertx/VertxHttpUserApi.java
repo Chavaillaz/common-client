@@ -9,12 +9,14 @@ import static io.vertx.core.http.HttpMethod.PUT;
 
 import java.io.File;
 import java.io.InputStream;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import io.vertx.ext.web.client.HttpRequest;
 import io.vertx.ext.web.client.WebClient;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.type.TypeReference;
 
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.model.User;
@@ -40,6 +42,11 @@ public class VertxHttpUserApi extends AbstractVertxHttpClient implements UserApi
     @Override
     public CompletableFuture<User> getGroupUser(String group, int startAt) {
         return handleAsync(requestBuilder(GET, URL_GROUP_USER, group, startAt), HttpRequest::send, User.class);
+    }
+
+    @Override
+    public CompletableFuture<List<User>> getUsers() {
+        return handleAsync(requestBuilder(GET, URL_USERS), HttpRequest::send, new TypeReference<>() {});
     }
 
     @Override

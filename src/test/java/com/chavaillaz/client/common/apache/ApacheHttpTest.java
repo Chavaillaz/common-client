@@ -6,6 +6,7 @@ import static com.chavaillaz.client.common.model.UserApi.URL_AVATAR;
 import static com.chavaillaz.client.common.model.UserApi.URL_PREFERENCES;
 import static com.chavaillaz.client.common.model.UserApi.URL_USER;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.any;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
@@ -91,6 +92,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.core.type.TypeReference;
 
 import com.chavaillaz.client.common.exception.RequestException;
 import com.chavaillaz.client.common.exception.ResponseException;
@@ -385,6 +387,23 @@ class ApacheHttpTest extends AbstractUserApiTest {
                     .withThrowableOfType(ExecutionException.class)
                     .withCauseInstanceOf(ResponseException.class)
                     .withMessageEndingWith("GET " + wiremock.getHttpBaseUrl() + "/user?name=chuck|norris");
+        }
+    }
+
+    @Test
+    @DisplayName("Gets the list the service answers to an upload with")
+    void testUploadAnsweredWithList(WireMockRuntimeInfo wiremock, @TempDir Path directory) throws IOException {
+        stubFor(any(urlEqualTo(URL_AVATAR)).willReturn(okJson("[{\"username\": \"First\"}, {\"username\": \"Second\"}]")));
+        Path file = Files.writeString(directory.resolve("avatar.txt"), "Avatar");
+
+        try (ApacheHttpUserApi api = new ApacheHttpUserApi(defaultHttpClientBuilder(null).build(),
+                wiremock.getHttpBaseUrl(), new AnonymousAuthentication())) {
+            CompletableFuture<List<User>> users = api.sendAsync(api.requestBuilder(put(), URL_AVATAR),
+                    multipartWithFiles(file.toFile()), new TypeReference<>() {});
+
+            assertThat(users.join())
+                    .extracting(User::getUsername)
+                    .containsExactly("First", "Second");
         }
     }
 

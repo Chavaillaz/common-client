@@ -44,6 +44,7 @@ import org.apache.hc.core5.http.nio.support.BasicRequestProducer;
 import org.apache.hc.core5.http.protocol.HttpContext;
 import org.apache.hc.core5.net.URIAuthority;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JavaType;
 
 import com.chavaillaz.client.common.AbstractHttpClient;
@@ -103,6 +104,18 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      * @return A {@link CompletableFuture} with the deserialized domain object
      */
     protected <T> CompletableFuture<@Nullable T> sendAsync(SimpleRequestBuilder requestBuilder, Class<T> returnType) {
+        return sendAsync(requestBuilder, objectMapper.constructType(returnType));
+    }
+
+    /**
+     * Sends a request and returns an object of a generic type, such as {@code new TypeReference<List<User>>() {}}.
+     *
+     * @param requestBuilder The request builder
+     * @param returnType     The domain object type
+     * @param <T>            The domain object type
+     * @return A {@link CompletableFuture} with the deserialized domain object
+     */
+    protected <T> CompletableFuture<@Nullable T> sendAsync(SimpleRequestBuilder requestBuilder, TypeReference<T> returnType) {
         return sendAsync(requestBuilder, objectMapper.constructType(returnType));
     }
 
@@ -226,8 +239,37 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
      * @param <T>              The domain object type
      * @return A {@link CompletableFuture} with the deserialized domain object
      */
-    @SneakyThrows
     protected <T> CompletableFuture<@Nullable T> sendAsync(SimpleRequestBuilder requestBuilder, MultipartEntityBuilder multipartBuilder, Class<T> returnType) {
+        return sendAsync(requestBuilder, multipartBuilder, objectMapper.constructType(returnType));
+    }
+
+    /**
+     * Sends a multipart request and returns an object of a generic type, such as
+     * {@code new TypeReference<List<User>>() {}}. The files of {@link ApacheHttpUtils#multipartWithFiles(File...)} are
+     * read while it is sent, any other part is held in memory.
+     *
+     * @param requestBuilder   The request builder
+     * @param multipartBuilder The multipart builder
+     * @param returnType       The domain object type
+     * @param <T>              The domain object type
+     * @return A {@link CompletableFuture} with the deserialized domain object
+     */
+    protected <T> CompletableFuture<@Nullable T> sendAsync(SimpleRequestBuilder requestBuilder, MultipartEntityBuilder multipartBuilder, TypeReference<T> returnType) {
+        return sendAsync(requestBuilder, multipartBuilder, objectMapper.constructType(returnType));
+    }
+
+    /**
+     * Sends a multipart request and returns a domain object. The files of
+     * {@link ApacheHttpUtils#multipartWithFiles(File...)} are read while it is sent, any other part is held in memory.
+     *
+     * @param requestBuilder   The request builder
+     * @param multipartBuilder The multipart builder
+     * @param returnType       The domain object type class
+     * @param <T>              The domain object type
+     * @return A {@link CompletableFuture} with the deserialized domain object
+     */
+    @SneakyThrows
+    protected <T> CompletableFuture<@Nullable T> sendAsync(SimpleRequestBuilder requestBuilder, MultipartEntityBuilder multipartBuilder, JavaType returnType) {
         MultipartContent content = new MultipartContent();
         String boundary = RandomStringUtils.insecure().nextAlphanumeric(16);
         multipartBuilder.setBoundary(boundary);
@@ -240,7 +282,7 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
         CompletableFuture<SimpleHttpResponse> exchange = new CompletableFuture<>();
         AsyncRequestProducer producer = new BasicRequestProducer(request, new MultipartProducer(content, exchange));
         return read(execute(request, producer, exchange), response ->
-                deserialize(checkRedirect(request, response, returnType).getBodyText(), objectMapper.constructType(returnType)));
+                deserialize(checkRedirect(request, response, returnType.getRawClass()).getBodyText(), returnType));
     }
 
     /**
