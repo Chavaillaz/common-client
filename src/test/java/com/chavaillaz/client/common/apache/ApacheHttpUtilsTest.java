@@ -35,6 +35,18 @@ class ApacheHttpUtilsTest {
     }
 
     @Test
+    @DisplayName("Lets a request wait for a connection as long as the ones before it take")
+    void testDefaultConnectionRequestTimeout(WireMockRuntimeInfo wiremock) throws Exception {
+        HttpClientContext context = HttpClientContext.create();
+        try (CloseableHttpAsyncClient client = defaultHttpClientBuilder(null).build()) {
+            client.start();
+            client.execute(SimpleRequestBuilder.get(wiremock.getHttpBaseUrl()).build(), context, null).get();
+        }
+
+        assertThat(context.getRequestConfigOrDefault().getConnectionRequestTimeout()).isEqualTo(Timeout.DISABLED);
+    }
+
+    @Test
     @DisplayName("Tells the type of a part added to the files")
     void testMultipartWithJson() throws IOException {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
