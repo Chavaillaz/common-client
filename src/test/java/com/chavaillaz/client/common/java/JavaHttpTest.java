@@ -23,9 +23,11 @@ import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static java.net.http.HttpClient.Redirect.NORMAL;
 import static java.net.http.HttpClient.Version.HTTP_2;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.InstanceOfAssertFactories.optional;
+import static org.assertj.core.api.InstanceOfAssertFactories.type;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,6 +42,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublisher;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandler;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.net.http.HttpResponse.BodySubscribers;
 import java.net.http.HttpResponse.ResponseInfo;
@@ -394,7 +397,25 @@ class JavaHttpTest extends AbstractUserApiTest {
     }
 
     @Test
-    @DisplayName("Closes the connection of an error response whose body is a stream nobody gets")
+    @DisplayName("Fails with the body of an error response as text, also when asked for its bytes or for a stream")
+    void testErrorResponseToOtherHandlers(WireMockRuntimeInfo wiremock) {
+        stubFor(get(URL_AVATAR).willReturn(aResponse().withStatus(404).withBody("\"Zoë not found\"")));
+
+        try (JavaHttpUserApi api = new JavaHttpUserApi(defaultHttpClientBuilder(null).build(),
+                wiremock.getHttpBaseUrl(), new AnonymousAuthentication())) {
+            for (BodyHandler<?> handler : List.of(BodyHandlers.ofByteArray(), BodyHandlers.ofInputStream())) {
+                assertThatExceptionOfType(CompletionException.class)
+                        .isThrownBy(() -> api.sendAsyncBase(api.requestBuilder(URL_AVATAR), handler).join())
+                        .havingCause()
+                        .asInstanceOf(type(ResponseException.class))
+                        .extracting(ResponseException::getBody)
+                        .isEqualTo("Zoë not found");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Closes the connection of an error response asked for as a stream once its caller gives it up")
     void testErrorResponseStream() throws IOException {
         try (ServerSocket service = new ServerSocket(0);
              JavaHttpUserApi api = new JavaHttpUserApi(defaultHttpClientBuilder(null).build(),
@@ -402,9 +423,10 @@ class JavaHttpTest extends AbstractUserApiTest {
             service.setSoTimeout(20_000);
             CompletableFuture<?> response = api.sendAsyncBase(api.requestBuilder("/user"), BodyHandlers.ofInputStream());
             try (Socket connection = service.accept()) {
-                connection.getOutputStream().write("HTTP/1.1 500 Error\r\nContent-Length: 100\r\n\r\n".getBytes());
+                connection.getOutputStream().write("HTTP/1.1 500 Error\r\nContent-Length: 100\r\n\r\npart".getBytes());
+                // The time for the client to read the beginning of the response
+                response.orTimeout(500, MILLISECONDS);
 
-                assertThat(response).failsWithin(Duration.ofSeconds(30));
                 assertThatClientCloses(connection);
             }
         }
