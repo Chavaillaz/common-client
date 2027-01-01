@@ -30,6 +30,12 @@ class TokenAuthenticationTest {
         assertThat(cookies).isEmpty();
     }
 
+    @Test
+    @DisplayName("Is not an anonymous authentication")
+    void testNotAnonymous() {
+        assertThat(new TokenAuthentication("Token")).isNotInstanceOf(AnonymousAuthentication.class);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"Token\n", "Token\r\n", "To\rken"})
     @DisplayName("Refuses a token with a line break, without showing it")

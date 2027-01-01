@@ -7,7 +7,7 @@ import java.util.function.BiConsumer;
 /**
  * Basic authentication with username and password, adding {@code Authorization} header with them, encoded in UTF-8.
  */
-public class PasswordAuthentication extends AnonymousAuthentication {
+public class PasswordAuthentication extends Authentication {
 
     private final String username;
     private final String password;

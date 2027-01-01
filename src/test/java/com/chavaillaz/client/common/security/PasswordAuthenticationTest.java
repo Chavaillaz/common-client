@@ -32,6 +32,12 @@ class PasswordAuthenticationTest {
     }
 
     @Test
+    @DisplayName("Is not an anonymous authentication")
+    void testNotAnonymous() {
+        assertThat(new PasswordAuthentication("User", "Password")).isNotInstanceOf(AnonymousAuthentication.class);
+    }
+
+    @Test
     @DisplayName("Encodes the user name and the password in UTF-8, whatever the default charset of the machine")
     void testCharset() throws IOException {
         // A virtual machine only takes another default charset when it starts

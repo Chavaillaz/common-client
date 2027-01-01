@@ -16,18 +16,21 @@ public abstract class Authentication {
     }
 
     /**
-     * Fills the credentials in the headers using the given method.
+     * Fills the credentials in the headers using the given method, none by default.
      *
      * @param addHeader The filling method
      */
-    public abstract void fillHeaders(BiConsumer<String, String> addHeader);
+    public void fillHeaders(BiConsumer<String, String> addHeader) {
+        // Nothing to do
+    }
 
     /**
-     * Fills the credentials in the cookies using the given method.
+     * Fills the credentials in the cookies using the given method, none by default.
      *
      * @param addCookie The filling method
      */
-    public abstract void fillCookies(BiConsumer<String, String> addCookie);
-
+    public void fillCookies(BiConsumer<String, String> addCookie) {
+        // Nothing to do
+    }
 
 }
