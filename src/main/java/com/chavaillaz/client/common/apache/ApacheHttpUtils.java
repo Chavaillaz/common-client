@@ -15,6 +15,7 @@ import java.util.stream.Stream;
 
 import lombok.SneakyThrows;
 import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.entity.mime.FileBody;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
 import org.apache.hc.client5.http.impl.ChainElement;
@@ -46,7 +47,8 @@ public final class ApacheHttpUtils {
 
     /**
      * Creates a new asynchronous Apache HTTP client builder with default configuration (30 seconds timeout).
-     * Once connected, the timeout is on the silence of the connection.
+     * Once connected, the timeout is on the silence of the connection. The wait for one of the five connections to a
+     * service has no limit.
      * A request given up is aborted at any time, which a client built otherwise can miss.
      * A request whose connection is reset is sent once more if its method is idempotent, but not one the service refuses
      * for the moment (429 or 503), which only the caller knows whether to repeat, and when.
@@ -70,6 +72,10 @@ public final class ApacheHttpUtils {
                 // Not the response timeout of a request: over HTTP/2, it cuts a long upload and misses a silent connection
                 .setIOReactorConfig(IOReactorConfig.custom()
                         .setSoTimeout(Timeout.ofSeconds(30))
+                        .build())
+                // A request waits for a connection as long as the ones before it take, each limited by its silence
+                .setDefaultRequestConfig(RequestConfig.custom()
+                        .setConnectionRequestTimeout(Timeout.DISABLED)
                         .build())
                 .addExecInterceptorBefore(ChainElement.PROTOCOL.name(), "cancellation", RequestCancellation::execute)
                 .setRedirectStrategy(new DefaultRedirectStrategy() {
