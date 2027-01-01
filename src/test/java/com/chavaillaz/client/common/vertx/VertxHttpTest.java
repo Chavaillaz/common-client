@@ -22,10 +22,12 @@ import java.time.Duration;
 import java.util.concurrent.ExecutionException;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
+import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.net.ProxyOptions;
 import io.vertx.ext.web.client.HttpRequest;
+import io.vertx.ext.web.client.HttpResponse;
 import io.vertx.ext.web.client.WebClient;
 import io.vertx.ext.web.client.WebClientOptions;
 import io.vertx.ext.web.client.WebClientSession;
@@ -92,6 +94,21 @@ class VertxHttpTest extends AbstractUserApiTest {
 
         assertThat(api.getUser())
                 .failsWithin(Duration.ofSeconds(30))
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(RequestException.class);
+    }
+
+    @Test
+    @DisplayName("Fails the requests under way once closed, even the ones Vert.x forgets")
+    void testCloseWithForgottenRequest() {
+        VertxHttpUserApi api = newUserApi("http://localhost", new AnonymousAuthentication());
+        Promise<HttpResponse<Buffer>> forgotten = Promise.promise();
+        var response = api.handleAsyncBase(api.requestBuilder(GET, URL_USER), request -> forgotten.future());
+
+        api.close();
+
+        assertThat(response)
+                .failsWithin(Duration.ofSeconds(5))
                 .withThrowableOfType(ExecutionException.class)
                 .withCauseInstanceOf(RequestException.class);
     }
