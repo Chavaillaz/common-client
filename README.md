@@ -164,6 +164,11 @@ personal access token (classic) with the `read:packages` scope, which goes in th
 Version 3 moves to Jackson 3, OkHttp 5 and Vert.x 5, with the changes they bring. The library itself changes what
 follows, which no compiler tells:
 
+- **The JSON mapper takes the defaults of Jackson 3.** Among others, a `null` for a primitive fails the call instead of
+  giving 0 or `false`, as does text after the JSON. An enum is read and written through its `toString`, and a duration
+  is written as text. The properties are written in alphabetical order, after the ones of the constructor or the record.
+  The ones a class does not have are ignored, where they failed the call, and a collection with a getter but no setter
+  stays empty. An implementation wanting another behaviour sets its own `objectMapper`.
 - **The values of a URL are percent-encoded.** A template giving several segments of the path in one value, or a value
   the application encodes itself, has to ask for it as it is, with `{+0}` instead of `{0}`. An apostrophe is written
   once, no longer doubled.
