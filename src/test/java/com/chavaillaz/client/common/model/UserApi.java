@@ -77,11 +77,11 @@ public interface UserApi extends AutoCloseable {
     /**
      * Uploads the avatar of the current user.
      *
-     * @param file The file of the avatar
+     * @param files The files of the avatar, such as one for each size
      * @return A {@link CompletableFuture} completed once the avatar is uploaded
-     * @throws IOException If the file cannot be read
+     * @throws IOException If a file cannot be read
      */
-    CompletableFuture<Void> uploadAvatar(File file) throws IOException;
+    CompletableFuture<Void> uploadAvatar(File... files) throws IOException;
 
     /**
      * Updates the preferences of the current user, sent as a form.

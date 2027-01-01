@@ -58,9 +58,9 @@ public class VertxHttpUserApi extends AbstractVertxHttpClient implements UserApi
     }
 
     @Override
-    public CompletableFuture<Void> uploadAvatar(File file) {
+    public CompletableFuture<Void> uploadAvatar(File... files) {
         return handleAsync(requestBuilder(POST, URL_AVATAR).putHeader(HEADER_CONTENT_TYPE, "multipart/form-data"),
-                request -> request.sendMultipartForm(multipartWithFiles(file)), Void.class);
+                request -> request.sendMultipartForm(multipartWithFiles(files)), Void.class);
     }
 
     @Override
