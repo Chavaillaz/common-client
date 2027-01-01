@@ -174,9 +174,8 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
     /**
      * Sends a request and returns the corresponding response buffer.
      * Vert.x cannot abort a request, which goes on when its caller gives up the future.
-     * This class follows the redirects of a request having credentials, as Vert.x does and up to 16 in a row: its sender
-     * gets the first one, and the limit or the handler its client has for them does not count. Vert.x itself follows
-     * the ones of any other request.
+     * This class follows the redirects, as Vert.x does and up to 16 in a row: the sender gets the first request alone,
+     * and the limit or the handler the client has for them does not count.
      *
      * @param request The request
      * @param sender  The function sending the request, such as {@code HttpRequest::send}
@@ -202,16 +201,16 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
     }
 
     /**
-     * Has this class follow the redirects of a request rather than Vert.x, if it has credentials: Vert.x gives a key in
-     * a header of its own to any other service, and {@code Authorization} as well before version 5.1.5, but loses the
-     * cookies even within the service.
+     * Has this class follow the redirects of a request rather than Vert.x, which gives a key in a header of its own to
+     * any other service, and {@code Authorization} as well before version 5.1.5, but loses the cookies even within the
+     * service. It also asks for another address than the one given, if that one is not encoded.
      * Vert.x looks whether it follows them once the response is there: until then, the request says that it does not.
      *
-     * @return {@code true} if this class follows them, {@code false} if Vert.x does, or nobody
+     * @return {@code true} if this class follows them, {@code false} if nobody does
      */
     private boolean takeRedirects(HttpRequest<Buffer> request) {
         return followed.compute(request, (key, times) -> {
-            if (times == null && !(request.followRedirects() && hasCredentials(request))) {
+            if (times == null && !request.followRedirects()) {
                 return null;
             }
             request.followRedirects(false);
@@ -227,10 +226,6 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
             request.followRedirects(true);
             return null;
         });
-    }
-
-    private boolean hasCredentials(HttpRequest<Buffer> request) {
-        return getCredentialHeaders().stream().anyMatch(request.headers()::contains);
     }
 
     /**
