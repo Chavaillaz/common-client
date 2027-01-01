@@ -3,7 +3,8 @@ package com.chavaillaz.client.common;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Base client having methods to set up proxy and authentication.
+ * Base client having methods to set up proxy and authentication. They are to be called before getting an API: one
+ * already obtained keeps the proxy and the authentication it was created with.
  *
  * @param <I> The interface type (to be returned by methods in order to chain calls)
  */

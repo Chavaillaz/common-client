@@ -147,7 +147,11 @@ personal access token (classic) with the `read:packages` scope, which goes in th
       or the `defaultWebClientOptions` of `VertxUtils`, which take the proxy. The `Vertx` instance a web client is
       created with is for the application to close
     - Use [LazyCachedObject](src/main/java/com/chavaillaz/client/common/utility/LazyCachedObject.java) to simplify
-      the cache management of your APIs
+      the cache management of your APIs. It gives the same API each time, also once that one is closed: close an API
+      when the application is done with the service, not after each use
+    - Set the proxy and the authentication before getting an API: one already obtained keeps those it was created with.
+      For a token that expires, have the client set its `authentication` to a `TokenAuthentication` overriding
+      `getToken`, which each request asks for the current one
     - An application gives it the URL of its proxy, if any, such as `http://proxy.mycompany.com:3128`. A user name in it
       is not supported, and only Apache HTTP encrypts the connection to a proxy whose URL starts with `https://`
 
