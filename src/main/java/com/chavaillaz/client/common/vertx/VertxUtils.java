@@ -49,6 +49,7 @@ public final class VertxUtils {
 
     /**
      * Creates a new multipart form with the given files.
+     * The request has to declare it, with {@code multipart/form-data} as {@code Content-Type}.
      *
      * @param files The list of files to include
      * @return The multipart form
@@ -64,6 +65,7 @@ public final class VertxUtils {
 
     /**
      * Creates the HTTP parameters for form data using a map of key value representing the data to send.
+     * The request has to declare it, with {@code HEADER_CONTENT_FORM} as {@code Content-Type}.
      *
      * @param data The data to format and send as form data
      * @return The corresponding parameters

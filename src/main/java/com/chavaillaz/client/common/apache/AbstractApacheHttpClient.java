@@ -75,6 +75,7 @@ public abstract class AbstractApacheHttpClient extends AbstractHttpClient implem
 
     /**
      * Enriches a request builder based on the given URL and replaces the parameters in it by the given ones.
+     * The request is declared as JSON: replace its {@code Content-Type} for another body, such as a form.
      *
      * @param builder    The request builder to use
      * @param url        The URL with possible parameters in it (using braces)

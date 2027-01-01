@@ -116,6 +116,9 @@ personal access token (classic) with the `read:packages` scope, which goes in th
       whatever it holds, unless `{+0}` asks for it as it is, to give several segments of the path or a value already
       encoded. One slash joins it to the base URL, whether one of them has it, both or none, and what either has
       outside ASCII is encoded in UTF-8
+    - A request is declared as JSON. One sending something else has to replace its `Content-Type`, as the
+      implementations in the tests do: for a form with every client but OkHttp, for a multipart body with Java HTTP and
+      Vert.x
     - A request to a whole URL, such as one the service gave, only has the headers and the cookies of the authentication
       if it goes to the service: the scheme, the host and the port of the base URL, or its host over HTTPS where the
       base URL has HTTP. Override the `isTrusted` method for a service having another address as well

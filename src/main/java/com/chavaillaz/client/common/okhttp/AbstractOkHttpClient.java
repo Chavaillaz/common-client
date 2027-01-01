@@ -78,6 +78,7 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
 
     /**
      * Creates a request builder based on the given URL and replaces the parameters in it by the given ones.
+     * The request is declared as JSON, unless its body has a type of its own.
      *
      * @param url        The URL with possible parameters in it (using braces)
      * @param parameters The parameters value to replace in the URL (in the right order)
