@@ -64,6 +64,7 @@ import java.util.Scanner;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 
@@ -527,6 +528,28 @@ public abstract class AbstractUserApiTest {
                     .toArray(CompletableFuture[]::new)))
                     .succeedsWithin(Duration.ofSeconds(30));
         }
+    }
+
+    @Test
+    @DisplayName("Sends each request with the token the authentication has by then")
+    void testRenewedToken(WireMockRuntimeInfo wiremock) throws IOException {
+        AtomicInteger renewals = new AtomicInteger();
+        Authentication authentication = new TokenAuthentication("token") {
+
+            @Override
+            public String getToken() {
+                return super.getToken() + renewals.incrementAndGet();
+            }
+
+        };
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), authentication, null)) {
+            api.getUser().join();
+            api.getUser().join();
+        }
+
+        verify(1, getRequestedFor(urlEqualTo(URL_USER)).withHeader("Authorization", equalTo("Bearer token1")));
+        verify(1, getRequestedFor(urlEqualTo(URL_USER)).withHeader("Authorization", equalTo("Bearer token2")));
     }
 
     @Test
