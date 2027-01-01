@@ -212,6 +212,7 @@ follows, which no compiler tells:
   instead of `OkHttpUtils.formData`.
 - **Vert.x reads an answer in the charset it declares**, as the three others already did, rather than always in UTF-8.
 - **A user name and a password are encoded in UTF-8**, where Java 17 took the charset of the machine.
+- **A token or password authentication is no longer an `AnonymousAuthentication`**: an `instanceof` tells them apart.
 - **A token with a line break is refused** with an `IllegalArgumentException`, even if the break is only the one ending
   the file it was read from. Apache HTTP sent the token without it.
 - **Every client sends the name of a file alike.** A quote, a backslash or a control character in it is

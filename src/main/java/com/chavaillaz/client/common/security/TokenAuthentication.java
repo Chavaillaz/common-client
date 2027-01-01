@@ -7,7 +7,7 @@ import java.util.function.BiConsumer;
 /**
  * Token authentication, adding {@code Authorization} header with it.
  */
-public class TokenAuthentication extends AnonymousAuthentication {
+public class TokenAuthentication extends Authentication {
 
     private final String token;
 
