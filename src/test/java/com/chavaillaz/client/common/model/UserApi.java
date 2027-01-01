@@ -98,7 +98,7 @@ public interface UserApi extends AutoCloseable {
      * @param preferences The preferences to send
      * @return A {@link CompletableFuture} completed once the preferences are updated
      */
-    CompletableFuture<Void> updatePreferences(Map<Object, Object> preferences);
+    CompletableFuture<Void> updatePreferences(Map<String, String> preferences);
 
     @Override
     void close() throws IOException;

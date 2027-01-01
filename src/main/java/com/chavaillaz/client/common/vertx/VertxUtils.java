@@ -70,7 +70,7 @@ public final class VertxUtils {
      * @param data The data to format and send as form data
      * @return The corresponding parameters
      */
-    public static MultiMap formData(Map<Object, Object> data) {
+    public static MultiMap formData(Map<?, ?> data) {
         MultiMap form = MultiMap.caseInsensitiveMultiMap();
         data.forEach((key, value) -> form.add(key.toString(), value.toString()));
         return form;

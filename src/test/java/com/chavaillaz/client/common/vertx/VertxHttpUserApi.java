@@ -71,7 +71,7 @@ public class VertxHttpUserApi extends AbstractVertxHttpClient implements UserApi
     }
 
     @Override
-    public CompletableFuture<Void> updatePreferences(Map<Object, Object> preferences) {
+    public CompletableFuture<Void> updatePreferences(Map<String, String> preferences) {
         return handleAsync(requestBuilder(POST, URL_PREFERENCES).putHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_FORM),
                 request -> request.sendForm(formData(preferences)), Void.class);
     }

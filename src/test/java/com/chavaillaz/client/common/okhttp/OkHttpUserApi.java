@@ -65,7 +65,7 @@ public class OkHttpUserApi extends AbstractOkHttpClient implements UserApi {
     }
 
     @Override
-    public CompletableFuture<Void> updatePreferences(Map<Object, Object> preferences) {
+    public CompletableFuture<Void> updatePreferences(Map<String, String> preferences) {
         return sendAsync(requestBuilder(URL_PREFERENCES).post(formData(preferences)), Void.class);
     }
 

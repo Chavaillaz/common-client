@@ -72,7 +72,7 @@ public class JavaHttpUserApi extends AbstractJavaHttpClient implements UserApi {
     }
 
     @Override
-    public CompletableFuture<Void> updatePreferences(Map<Object, Object> preferences) {
+    public CompletableFuture<Void> updatePreferences(Map<String, String> preferences) {
         return sendAsync(requestBuilder(URL_PREFERENCES)
                 .setHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_FORM)
                 .POST(formData(preferences)), Void.class);

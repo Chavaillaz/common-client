@@ -46,7 +46,7 @@ class JavaHttpUtilsTest {
     @DisplayName("Gives the length of the multipart body it builds")
     void testMultipartLength(@TempDir Path directory) throws IOException {
         Path file = Files.writeString(directory.resolve("avatar.txt"), "Avatar");
-        List<Pair<Object, Object>> data = List.of(Pair.of("file", file), Pair.of("comment", "New avatar"));
+        List<Pair<String, Object>> data = List.of(Pair.of("file", file), Pair.of("comment", "New avatar"));
 
         BodyPublisher body = mimeMultipartData(data, "Boundary", UTF_8);
 

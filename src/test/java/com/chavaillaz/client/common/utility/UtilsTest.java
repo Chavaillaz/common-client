@@ -41,7 +41,7 @@ class UtilsTest {
     @Test
     @DisplayName("Encodes the entries of a map as a query string")
     void testEncodeQuery() {
-        Map<Object, Object> map = new TreeMap<>();
+        Map<String, Integer> map = new TreeMap<>();
         map.put("A", 1);
         map.put("B", 2);
         map.put("C", 3);

@@ -57,7 +57,7 @@ public final class JavaHttpUtils {
      * @param data The data to format and send as form data
      * @return The corresponding body publisher
      */
-    public static BodyPublisher formData(Map<Object, Object> data) {
+    public static BodyPublisher formData(Map<?, ?> data) {
         return BodyPublishers.ofString(Utils.encodeQuery(data));
     }
 
@@ -72,10 +72,10 @@ public final class JavaHttpUtils {
      * @return The corresponding body publisher, of the length of the content
      * @throws IOException if the length of a file given in the data parameter cannot be read
      */
-    public static BodyPublisher mimeMultipartData(List<Pair<Object, Object>> data, String boundary, Charset charset) throws IOException {
+    public static BodyPublisher mimeMultipartData(List<? extends Pair<?, ?>> data, String boundary, Charset charset) throws IOException {
         MultipartPublisher publisher = new MultipartPublisher();
         byte[] separator = ("--" + boundary + "\r\nContent-Disposition: form-data; name=").getBytes(charset);
-        for (Pair<Object, Object> entry : data) {
+        for (Pair<?, ?> entry : data) {
             publisher.add(separator);
             String name = Utils.encodePartName(entry.getKey().toString());
 
