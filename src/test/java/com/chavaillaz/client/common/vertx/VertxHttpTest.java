@@ -202,6 +202,20 @@ class VertxHttpTest extends AbstractUserApiTest {
     }
 
     @Test
+    @DisplayName("Asks for the root of the service with the parameters added with Vert.x alone")
+    void testUrlOfParameters(WireMockRuntimeInfo wiremock) {
+        stubFor(get("/?name=Zoe").willReturn(okJson("{\"username\": \"Zoe\"}")));
+
+        try (VertxHttpUserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication())) {
+            HttpRequest<Buffer> request = api.requestBuilder(GET, "").addQueryParam("name", "Zoe");
+
+            assertThat(api.handleAsync(request, HttpRequest::send, User.class).join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Zoe");
+        }
+    }
+
+    @Test
     @DisplayName("Names the parameters added with Vert.x when the service answers with an error")
     void testErrorResponseWithParameters(WireMockRuntimeInfo wiremock) {
         stubFor(get("/user?name=chuck%20norris%20%26%20co").willReturn(serverError()));

@@ -242,6 +242,22 @@ public abstract class AbstractUserApiTest {
     }
 
     @Test
+    @DisplayName("Asks for the root of the service with a query alone")
+    void testUrlOfQuery(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get("/?name=Zoe").willReturn(okJson("{\"username\": \"Zoe\"}")));
+        stubFor(get(URL_USER).willReturn(temporaryRedirect(wiremock.getHttpBaseUrl() + "?name=Zoe")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), CREDENTIALS, null)) {
+            assertThat(api.getUserAt("?name=Zoe").join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Zoe");
+            assertThat(api.getUser().join())
+                    .extracting(User::getUsername)
+                    .isEqualTo("Zoe");
+        }
+    }
+
+    @Test
     @DisplayName("Sends the body it serializes as JSON")
     void testUpdateUser(WireMockRuntimeInfo wiremock) throws IOException {
         stubFor(put(URL_USER)
