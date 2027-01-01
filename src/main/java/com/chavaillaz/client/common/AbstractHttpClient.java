@@ -12,6 +12,7 @@ import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.apache.commons.lang3.StringUtils.containsAny;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.lowerCase;
+import static org.apache.commons.lang3.StringUtils.removeStart;
 import static org.apache.commons.lang3.StringUtils.stripEnd;
 import static org.apache.commons.lang3.StringUtils.substringAfter;
 import static org.apache.commons.lang3.StringUtils.substringAfterLast;
@@ -331,13 +332,15 @@ public abstract class AbstractHttpClient {
      * @return The object instance of the given type, or {@code null} for a blank content or the {@link Void} type
      */
     public <T> @Nullable T deserialize(@Nullable String content, JavaType type) {
-        if (type.getRawClass() == Void.class || isBlank(content)) {
+        // Jackson only skips a byte order mark when it reads bytes
+        String json = removeStart(content, '\uFEFF');
+        if (type.getRawClass() == Void.class || isBlank(json)) {
             return null;
         }
 
         try {
             log.trace("Response to deserialize: {}", content);
-            return objectMapper.readValue(content, type);
+            return objectMapper.readValue(json, type);
         } catch (Exception e) {
             throw new DeserializationException(content, type, e);
         }
