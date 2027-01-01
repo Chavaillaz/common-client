@@ -3,6 +3,7 @@ package com.chavaillaz.client.common.model;
 import static com.chavaillaz.client.common.model.UserApi.URL_AVATAR;
 import static com.chavaillaz.client.common.model.UserApi.URL_PREFERENCES;
 import static com.chavaillaz.client.common.model.UserApi.URL_USER;
+import static com.chavaillaz.client.common.model.UserApi.URL_USERS;
 import static com.chavaillaz.client.common.model.UserApi.stubForUserApi;
 import static com.chavaillaz.client.common.utility.Utils.getCookieHeader;
 import static com.github.tomakehurst.wiremock.client.WireMock.aMultipart;
@@ -213,6 +214,18 @@ public abstract class AbstractUserApiTest {
             assertThat(api.getGroupUser("R&D / Zürich", 1000).join())
                     .extracting(User::getUsername)
                     .isEqualTo("Member");
+        }
+    }
+
+    @Test
+    @DisplayName("Gets the list the service answers with")
+    void testGetUsers(WireMockRuntimeInfo wiremock) throws IOException {
+        stubFor(get(URL_USERS).willReturn(okJson("[{\"username\": \"First\"}, {\"username\": \"Second\"}]")));
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            assertThat(api.getUsers().join())
+                    .extracting(User::getUsername)
+                    .containsExactly("First", "Second");
         }
     }
 

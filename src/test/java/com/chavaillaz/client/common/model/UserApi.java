@@ -8,6 +8,7 @@ import static com.github.tomakehurst.wiremock.common.ContentTypes.APPLICATION_JS
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
@@ -17,6 +18,7 @@ import java.util.concurrent.CompletableFuture;
 public interface UserApi extends AutoCloseable {
 
     String URL_USER = "/user";
+    String URL_USERS = "/users";
     String URL_AVATAR = "/user/avatar";
     String URL_PREFERENCES = "/user/preferences";
     String URL_GROUP_USER = "/groups/{0}/user?startAt={1}";
@@ -51,6 +53,13 @@ public interface UserApi extends AutoCloseable {
      * @return A {@link CompletableFuture} with the user
      */
     CompletableFuture<User> getGroupUser(String group, int startAt);
+
+    /**
+     * Gets all the users.
+     *
+     * @return A {@link CompletableFuture} with the users
+     */
+    CompletableFuture<List<User>> getUsers();
 
     /**
      * Gets the avatar of the current user.

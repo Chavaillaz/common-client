@@ -16,6 +16,7 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JavaType;
 
 import com.chavaillaz.client.common.AbstractHttpClient;
@@ -124,6 +125,18 @@ public abstract class AbstractOkHttpClient extends AbstractHttpClient implements
      * @return A {@link CompletableFuture} with the deserialized domain object
      */
     protected <T> CompletableFuture<@Nullable T> sendAsync(Request.Builder requestBuilder, Class<T> returnType) {
+        return sendAsync(requestBuilder, objectMapper.constructType(returnType));
+    }
+
+    /**
+     * Sends a request and returns an object of a generic type, such as {@code new TypeReference<List<User>>() {}}.
+     *
+     * @param requestBuilder The request builder
+     * @param returnType     The domain object type
+     * @param <T>            The domain object type
+     * @return A {@link CompletableFuture} with the deserialized domain object
+     */
+    protected <T> CompletableFuture<@Nullable T> sendAsync(Request.Builder requestBuilder, TypeReference<T> returnType) {
         return sendAsync(requestBuilder, objectMapper.constructType(returnType));
     }
 

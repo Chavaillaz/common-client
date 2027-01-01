@@ -22,18 +22,6 @@ public class DeserializationException extends ClientException {
      * @param type      The type of the content to deserialize
      * @param exception The exception thrown by Jackson
      */
-    public DeserializationException(String content, Class<?> type, Throwable exception) {
-        super(errorMessage(content, type.getSimpleName()), exception);
-        this.content = content;
-    }
-
-    /**
-     * Creates a new deserialization exception.
-     *
-     * @param content   The content to deserialize
-     * @param type      The type of the content to deserialize
-     * @param exception The exception thrown by Jackson
-     */
     public DeserializationException(String content, JavaType type, Throwable exception) {
         super(errorMessage(content, type.getTypeName()), exception);
         this.content = content;

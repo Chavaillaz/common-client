@@ -23,7 +23,6 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +41,7 @@ import java.util.regex.Pattern;
 
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -299,46 +299,6 @@ public abstract class AbstractHttpClient {
     }
 
     /**
-     * Deserializes a JSON content into a {@link Collection}.
-     *
-     * @param content        The content to deserialize
-     * @param collectionType The collection class type
-     * @param objectType     The collection object class type
-     * @param <C>            The collection type
-     * @param <O>            The collection object type
-     * @return The collection object instance of the given types
-     */
-    public <C extends Collection<O>, O> Collection<O> deserializeCollection(String content, Class<C> collectionType, Class<O> objectType) {
-        try {
-            return objectMapper.readValue(content, objectMapper.getTypeFactory()
-                    .constructCollectionType(collectionType, objectType));
-        } catch (Exception e) {
-            throw new DeserializationException(content, objectType, e);
-        }
-    }
-
-    /**
-     * Deserializes a JSON content into a {@link Map}.
-     *
-     * @param content   The content to deserialize
-     * @param mapClass  The map class type
-     * @param keyType   The map key class type
-     * @param valueType The map value class type
-     * @param <M>       The map type
-     * @param <K>       The map key type
-     * @param <V>       The map value type
-     * @return The map object instance of the given types
-     */
-    public <M extends Map<K, V>, K, V> Map<K, V> deserializeMap(String content, Class<M> mapClass, Class<K> keyType, Class<V> valueType) {
-        try {
-            return objectMapper.readValue(content, objectMapper.getTypeFactory()
-                    .constructMapType(mapClass, keyType, valueType));
-        } catch (Exception e) {
-            throw new DeserializationException(content, valueType, e);
-        }
-    }
-
-    /**
      * Deserializes a JSON content to the given type.
      *
      * @param content The object to deserialize
@@ -347,6 +307,18 @@ public abstract class AbstractHttpClient {
      * @return The object instance of the given type, or {@code null} for a blank content or the {@link Void} type
      */
     public <T> @Nullable T deserialize(@Nullable String content, Class<T> type) {
+        return deserialize(content, objectMapper.constructType(type));
+    }
+
+    /**
+     * Deserializes a JSON content to the given type, such as {@code new TypeReference<List<User>>() {}}.
+     *
+     * @param content The object to deserialize
+     * @param type    The object type
+     * @param <T>     The object type
+     * @return The object instance of the given type, or {@code null} for a blank content or the {@link Void} type
+     */
+    public <T> @Nullable T deserialize(@Nullable String content, TypeReference<T> type) {
         return deserialize(content, objectMapper.constructType(type));
     }
 

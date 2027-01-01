@@ -14,8 +14,6 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -39,6 +37,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.core.type.TypeReference;
 
 import com.chavaillaz.client.common.exception.ClientException;
 import com.chavaillaz.client.common.exception.DeserializationException;
@@ -297,33 +296,29 @@ class AbstractHttpClientTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked") // The class of a collection can only be raw
     @DisplayName("Deserializes a collection of the types given")
     void testDeserializeCollection() {
-        Collection<User> users = client.deserializeCollection(
-                "[{\"username\": \"First\"}, {\"username\": \"Second\"}]", List.class, User.class);
+        List<User> users = client.deserialize(
+                "[{\"username\": \"First\"}, {\"username\": \"Second\"}]", new TypeReference<>() {});
 
         assertThat(users)
-                .isInstanceOf(List.class)
                 .extracting(User::getUsername)
                 .containsExactly("First", "Second");
     }
 
     @Test
-    @SuppressWarnings("unchecked") // The class of a collection can only be raw
     @DisplayName("Fails to deserialize a collection from another content, naming the type of its elements")
     void testDeserializeCollectionFailure() {
         assertThatExceptionOfType(DeserializationException.class)
-                .isThrownBy(() -> client.deserializeCollection("{\"username\": \"First\"}", List.class, User.class))
+                .isThrownBy(() -> client.deserialize("{\"username\": \"First\"}", new TypeReference<List<User>>() {}))
                 .withMessageContaining("User");
     }
 
     @Test
-    @SuppressWarnings("unchecked") // The class of a map can only be raw
     @DisplayName("Deserializes a map of the types given")
     void testDeserializeMap() {
-        Map<String, User> users = client.deserializeMap(
-                "{\"first\": {\"username\": \"First\"}}", HashMap.class, String.class, User.class);
+        Map<String, User> users = client.deserialize(
+                "{\"first\": {\"username\": \"First\"}}", new TypeReference<>() {});
 
         assertThat(users).containsOnlyKeys("first");
         assertThat(users.get("first"))
@@ -332,11 +327,10 @@ class AbstractHttpClientTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked") // The class of a map can only be raw
     @DisplayName("Fails to deserialize a map from another content, naming the type of its values")
     void testDeserializeMapFailure() {
         assertThatExceptionOfType(DeserializationException.class)
-                .isThrownBy(() -> client.deserializeMap("[]", HashMap.class, String.class, User.class))
+                .isThrownBy(() -> client.deserialize("[]", new TypeReference<Map<String, User>>() {}))
                 .withMessageContaining("User");
     }
 

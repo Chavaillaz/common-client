@@ -10,11 +10,13 @@ import static org.apache.hc.core5.http.ContentType.APPLICATION_JSON;
 
 import java.io.File;
 import java.io.InputStream;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import org.apache.hc.client5.http.impl.async.CloseableHttpAsyncClient;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.type.TypeReference;
 
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.model.User;
@@ -40,6 +42,11 @@ public class ApacheHttpUserApi extends AbstractApacheHttpClient implements UserA
     @Override
     public CompletableFuture<User> getGroupUser(String group, int startAt) {
         return sendAsync(requestBuilder(get(), URL_GROUP_USER, group, startAt), User.class);
+    }
+
+    @Override
+    public CompletableFuture<List<User>> getUsers() {
+        return sendAsync(requestBuilder(get(), URL_USERS), new TypeReference<>() {});
     }
 
     @Override

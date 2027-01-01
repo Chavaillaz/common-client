@@ -5,11 +5,13 @@ import static com.chavaillaz.client.common.okhttp.OkHttpUtils.multipartWithFiles
 
 import java.io.File;
 import java.io.InputStream;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import okhttp3.OkHttpClient;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.type.TypeReference;
 
 import com.chavaillaz.client.common.exception.ResponseException;
 import com.chavaillaz.client.common.model.User;
@@ -35,6 +37,11 @@ public class OkHttpUserApi extends AbstractOkHttpClient implements UserApi {
     @Override
     public CompletableFuture<User> getGroupUser(String group, int startAt) {
         return sendAsync(requestBuilder(URL_GROUP_USER, group, startAt).get(), User.class);
+    }
+
+    @Override
+    public CompletableFuture<List<User>> getUsers() {
+        return sendAsync(requestBuilder(URL_USERS).get(), new TypeReference<>() {});
     }
 
     @Override
