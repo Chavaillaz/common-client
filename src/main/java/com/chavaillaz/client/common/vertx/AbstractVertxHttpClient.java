@@ -78,7 +78,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
      */
     protected HttpRequest<Buffer> requestBuilder(HttpMethod method, String url, Object... parameters) {
         URI uri = url(url, parameters);
-        var request = client.requestAbs(method, uri.toString())
+        var request = newRequest(method, uri)
                 // Vert.x would nest the files of one field in a multipart/mixed part, which many services do not read
                 .multipartMixed(false)
                 .putHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
@@ -87,6 +87,14 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
             fillCookieHeader(request::putHeader);
         }
         return request;
+    }
+
+    /**
+     * Creates a request to a URL, whose path is at least a slash: Vert.x leaves it empty for a URL without one.
+     */
+    private HttpRequest<Buffer> newRequest(HttpMethod method, URI url) {
+        HttpRequest<Buffer> request = client.requestAbs(method, url.toString());
+        return request.uri().startsWith("/") ? request : request.uri("/" + request.uri());
     }
 
     /**
@@ -243,7 +251,7 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
         // Of no other response, as java.net.URI refuses some URLs that Vert.x calls
         URI from = URI.create(url(request));
         return redirection(from, code, response.getHeader(HEADER_LOCATION)).map(to -> {
-            HttpRequest<Buffer> next = client.requestAbs(HEAD.equals(request.method()) ? HEAD : GET, to.toString())
+            HttpRequest<Buffer> next = newRequest(HEAD.equals(request.method()) ? HEAD : GET, to)
                     .followRedirects(false)
                     .proxy(request.proxy())
                     .connectTimeout(request.connectTimeout())
