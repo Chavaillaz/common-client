@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-import lombok.SneakyThrows;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.entity.mime.FileBody;
@@ -105,7 +104,6 @@ public final class ApacheHttpUtils {
      * @param files The list of files to include
      * @return The multipart entity builder
      */
-    @SneakyThrows
     public static MultipartEntityBuilder multipartWithFiles(File... files) {
         MultipartEntityBuilder builder = MultipartEntityBuilder.create()
                 .setContentType(DEFAULT_BINARY)
