@@ -11,9 +11,8 @@ import org.apache.hc.core5.concurrent.FutureCallback;
  * Future callback for Apache HTTP Client in order to transfer state to a {@link CompletableFuture}.
  * It completes with the response whatever its code, and exceptionally if there is none (e.g. connection failure, timeout).
  */
-@SuppressWarnings("exports")
 @Slf4j
-public class CompletableFutureCallback implements FutureCallback<SimpleHttpResponse> {
+class CompletableFutureCallback implements FutureCallback<SimpleHttpResponse> {
 
     private final SimpleHttpRequest request;
     private final CompletableFuture<SimpleHttpResponse> future;
@@ -24,7 +23,7 @@ public class CompletableFutureCallback implements FutureCallback<SimpleHttpRespo
      * @param request The request sent
      * @param future  The future to complete
      */
-    public CompletableFutureCallback(SimpleHttpRequest request, CompletableFuture<SimpleHttpResponse> future) {
+    CompletableFutureCallback(SimpleHttpRequest request, CompletableFuture<SimpleHttpResponse> future) {
         this.request = request;
         this.future = future;
     }
