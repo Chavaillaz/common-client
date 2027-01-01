@@ -4,14 +4,22 @@ import static com.chavaillaz.client.common.okhttp.AbstractOkHttpClient.MEDIA_TYP
 import static com.chavaillaz.client.common.okhttp.OkHttpUtils.defaultHttpClientBuilder;
 import static com.chavaillaz.client.common.okhttp.OkHttpUtils.getBody;
 import static com.chavaillaz.client.common.okhttp.OkHttpUtils.getBodyOrError;
+import static com.chavaillaz.client.common.okhttp.OkHttpUtils.multipartWithFiles;
+import static java.nio.file.StandardOpenOption.APPEND;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 
 import okhttp3.MediaType;
+import okhttp3.MultipartBody;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
 import okhttp3.Request;
@@ -24,6 +32,11 @@ import okio.Okio;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.chavaillaz.client.common.utility.ProxyConfiguration;
 
@@ -48,6 +61,43 @@ class OkHttpUtilsTest {
         assertThat(Duration.ofMillis(client.connectTimeoutMillis())).hasSeconds(30);
         assertThat(Duration.ofMillis(client.readTimeoutMillis())).hasSeconds(30);
         assertThat(Duration.ofMillis(client.writeTimeoutMillis())).hasSeconds(30);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"First line", ""})
+    @DisplayName("Sends a file up to the length it had first, which the request declares, even if it grows")
+    void testMultipartOfGrowingFile(String content, @TempDir Path directory) throws IOException {
+        Path file = Files.writeString(directory.resolve("application.log"), content);
+        MultipartBody body = multipartWithFiles(file.toFile());
+        Files.writeString(file, "Second line", APPEND);
+
+        Buffer sent = new Buffer();
+        body.writeTo(sent);
+
+        assertThat(sent.size()).isEqualTo(body.contentLength());
+        assertThat(sent.readUtf8()).contains(content).doesNotContain("Second line");
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    @DisplayName("Does not take for empty a file that does not know its length")
+    void testMultipartOfFileWithoutLength() throws IOException {
+        MultipartBody body = multipartWithFiles(new File("/proc/version"));
+
+        Buffer sent = new Buffer();
+        body.writeTo(sent);
+
+        assertThat(sent.size()).isEqualTo(body.contentLength());
+        assertThat(sent.readUtf8()).contains(Files.readString(Path.of("/proc/version")));
+    }
+
+    @Test
+    @DisplayName("Only fails for a missing file once the request is sent")
+    void testMultipartOfMissingFile(@TempDir Path directory) {
+        MultipartBody body = multipartWithFiles(directory.resolve("avatar.txt").toFile());
+
+        assertThatExceptionOfType(FileNotFoundException.class)
+                .isThrownBy(() -> body.writeTo(new Buffer()));
     }
 
     private static Response response(ResponseBody body) {
