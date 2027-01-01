@@ -73,6 +73,8 @@ public abstract class AbstractVertxHttpClient extends AbstractHttpClient impleme
     protected HttpRequest<Buffer> requestBuilder(HttpMethod method, String url, Object... parameters) {
         URI uri = url(url, parameters);
         var request = client.requestAbs(method, uri.toString())
+                // Vert.x would nest the files of one field in a multipart/mixed part, which many services do not read
+                .multipartMixed(false)
                 .putHeader(HEADER_CONTENT_TYPE, HEADER_CONTENT_JSON);
         if (isTrusted(uri)) {
             fillHeaders(request::putHeader);

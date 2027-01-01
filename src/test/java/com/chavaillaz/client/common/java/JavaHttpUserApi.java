@@ -58,10 +58,10 @@ public class JavaHttpUserApi extends AbstractJavaHttpClient implements UserApi {
     }
 
     @Override
-    public CompletableFuture<Void> uploadAvatar(File file) throws IOException {
+    public CompletableFuture<Void> uploadAvatar(File... files) throws IOException {
         return sendAsync(requestBuilder(URL_AVATAR)
                 .setHeader(HEADER_CONTENT_TYPE, "multipart/form-data; boundary=" + BOUNDARY)
-                .POST(mimeMultipartData(multipartWithFiles(file), BOUNDARY, UTF_8)), Void.class);
+                .POST(mimeMultipartData(multipartWithFiles(files), BOUNDARY, UTF_8)), Void.class);
     }
 
     @Override

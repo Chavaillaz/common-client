@@ -53,8 +53,8 @@ public class OkHttpUserApi extends AbstractOkHttpClient implements UserApi {
     }
 
     @Override
-    public CompletableFuture<Void> uploadAvatar(File file) {
-        return sendAsync(requestBuilder(URL_AVATAR).post(multipartWithFiles(file)), Void.class);
+    public CompletableFuture<Void> uploadAvatar(File... files) {
+        return sendAsync(requestBuilder(URL_AVATAR).post(multipartWithFiles(files)), Void.class);
     }
 
     @Override

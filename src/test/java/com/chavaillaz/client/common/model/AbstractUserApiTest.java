@@ -18,6 +18,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.findAll;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.noContent;
+import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
@@ -792,6 +793,32 @@ public abstract class AbstractUserApiTest {
                 .withAnyRequestBodyPart(aMultipart()
                         .withName("file")
                         .withBody(equalTo("Avatar"))));
+    }
+
+    @Test
+    @DisplayName("Sends each file of a multipart form in a part of its own")
+    void testUploadSeveralFiles(WireMockRuntimeInfo wiremock, @TempDir Path directory) throws IOException {
+        stubFor(post(URL_AVATAR).willReturn(noContent()));
+        File small = Files.writeString(directory.resolve("small.txt"), "Small").toFile();
+        File large = Files.writeString(directory.resolve("large.txt"), "Large").toFile();
+
+        try (UserApi api = newUserApi(wiremock.getHttpBaseUrl(), new AnonymousAuthentication(), null)) {
+            api.uploadAvatar(small, large).join();
+        }
+
+        // WireMock also reads the files nested in one part, unlike many services
+        verify(postRequestedFor(urlEqualTo(URL_AVATAR))
+                .withRequestBody(notContaining("multipart/mixed"))
+                .withRequestBodyPart(aMultipart()
+                        .withName("file")
+                        .withHeader("Content-Disposition", containing("filename=\"small.txt\""))
+                        .withBody(equalTo("Small"))
+                        .build())
+                .withRequestBodyPart(aMultipart()
+                        .withName("file")
+                        .withHeader("Content-Disposition", containing("filename=\"large.txt\""))
+                        .withBody(equalTo("Large"))
+                        .build()));
     }
 
     @Test

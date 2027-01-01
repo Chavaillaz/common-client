@@ -58,8 +58,8 @@ public class ApacheHttpUserApi extends AbstractApacheHttpClient implements UserA
     }
 
     @Override
-    public CompletableFuture<Void> uploadAvatar(File file) {
-        return sendAsync(requestBuilder(post(), URL_AVATAR), multipartWithFiles(file), Void.class);
+    public CompletableFuture<Void> uploadAvatar(File... files) {
+        return sendAsync(requestBuilder(post(), URL_AVATAR), multipartWithFiles(files), Void.class);
     }
 
     @Override
