@@ -22,7 +22,8 @@ public interface Client<I> {
     /**
      * Sets the proxy to use for all requests to the API.
      *
-     * @param url The proxy URL, such as {@code http://proxy.mycompany.com:3128}, or a {@code null} or blank one for none
+     * @param url The proxy URL, such as {@code http://proxy.mycompany.com:3128}, or a {@code null} or blank one for the
+     *            proxy of the JVM, if any ({@code https.proxyHost} and the like), which Vert.x does not consider
      * @return The current client instance
      * @throws IllegalArgumentException If the URL is not one of a proxy, or has a user name, which is not supported
      */

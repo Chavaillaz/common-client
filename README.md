@@ -155,7 +155,9 @@ personal access token (classic) with the `read:packages` scope, which goes in th
       For a token that expires, have the client set its `authentication` to a `TokenAuthentication` overriding
       `getToken`, which each request asks for the current one
     - An application gives it the URL of its proxy, if any, such as `http://proxy.mycompany.com:3128`. A user name in it
-      is not supported, and only Apache HTTP encrypts the connection to a proxy whose URL starts with `https://`
+      is not supported, and only Apache HTTP encrypts the connection to a proxy whose URL starts with `https://`.
+      Without one, a request goes through the proxy of the JVM, if any (`https.proxyHost` and the like), except with
+      Vert.x, which only uses the one it is given
 
 ### Coming from version 2
 
