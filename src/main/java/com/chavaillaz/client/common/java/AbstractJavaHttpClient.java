@@ -1,5 +1,6 @@
 package com.chavaillaz.client.common.java;
 
+import static com.chavaillaz.client.common.utility.Utils.readInputStream;
 import static java.net.http.HttpClient.Redirect.NEVER;
 import static java.net.http.HttpClient.Version.HTTP_1_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -17,13 +18,17 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.net.http.HttpResponse.BodySubscriber;
 import java.net.http.HttpResponse.BodySubscribers;
 import java.net.http.HttpResponse.ResponseInfo;
+import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.SubmissionPublisher;
 import java.util.concurrent.atomic.AtomicReference;
 
+import lombok.SneakyThrows;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JavaType;
@@ -96,12 +101,21 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
                     response.request().method(),
                     response.request().uri().toString(),
                     response.statusCode(),
-                    response.body() instanceof ByteArrayInputStream error
-                            ? new String(error.readAllBytes(), UTF_8)
-                            : Objects.toString(response.body(), null)
+                    text(response.body())
             );
         }
         return checkRedirect(response, Void.class);
+    }
+
+    /**
+     * Gives the text of the body of an error, whose handler may have given its bytes or a stream instead.
+     */
+    @SneakyThrows
+    private static @Nullable String text(@Nullable Object body) {
+        if (body instanceof byte[] bytes) {
+            return new String(bytes, UTF_8);
+        }
+        return body instanceof InputStream stream ? readInputStream(stream) : Objects.toString(body, null);
     }
 
     private static <T> HttpResponse<T> checkRedirect(HttpResponse<T> response, Class<?> type) {
@@ -182,6 +196,10 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
      * This class follows the redirects, each of them within a limit of its own: up to five in a row, and never from
      * HTTPS to HTTP. A client following them itself is left to do so, within one limit for all of them, but gives most
      * credentials to any service it is redirected to.
+     * <p>
+     * The handler gets the body of an error response once it is there. The exception has its text if the handler gives
+     * a string, or its bytes or a stream, which are read in UTF-8 whatever the charset declared, but not if it gives
+     * anything else, such as lines.
      *
      * @param requestBuilder The request builder
      * @param bodyHandler    The handler of the response body, but for the one of a redirect that is followed
@@ -224,7 +242,7 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
         AtomicReference<HttpRequest.@Nullable Builder> next = new AtomicReference<>();
         SilenceLimit.sendAsync(client, versioned, response -> {
             next.set(redirects > 0 ? redirect(request, response).orElse(null) : null);
-            return next.get() != null ? BodySubscribers.replacing(null) : bodyHandler.apply(response);
+            return next.get() != null ? BodySubscribers.replacing(null) : body(response, bodyHandler);
         }, exchange.givenUp).thenAccept(response -> {
             if (next.get() != null) {
                 send(next.get(), bodyHandler, redirects - 1, exchange);
@@ -266,6 +284,24 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
     }
 
     /**
+     * Gives the body of a response with its handler, once received for the one of an error: {@link #checkResponse}
+     * reads its text, and would otherwise wait for a stream that neither the limit nor the caller giving it up ends.
+     */
+    private static <T> BodySubscriber<T> body(ResponseInfo response, BodyHandler<T> handler) {
+        if (response.statusCode() < 400) {
+            return handler.apply(response);
+        }
+        return BodySubscribers.mapping(BodySubscribers.ofByteArray(), bytes -> {
+            BodySubscriber<T> body = handler.apply(response);
+            try (var publisher = new SubmissionPublisher<List<ByteBuffer>>(Runnable::run, 1)) {
+                publisher.subscribe(body);
+                publisher.submit(List.of(ByteBuffer.wrap(bytes)));
+            }
+            return body.getBody().toCompletableFuture().join();
+        });
+    }
+
+    /**
      * Gives the executor on which requests end, which by default leaves them on the thread the Java HTTP client ends
      * them on: it already is one of the default executor of {@link CompletableFuture}.
      *
@@ -277,8 +313,8 @@ public abstract class AbstractJavaHttpClient extends AbstractHttpClient implemen
     }
 
     /**
-     * Gives the body of a response as a stream, once received for the one of an error: {@link #checkResponse} reads its
-     * text, and nobody closes its stream, which would otherwise keep the connection open.
+     * Gives the body of a response as a stream, which has the text of an error in UTF-8, whatever the charset the
+     * service declares: {@link #checkResponse} reads it so.
      */
     private static BodySubscriber<InputStream> streamBody(ResponseInfo response) {
         return response.statusCode() >= 400
